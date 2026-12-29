@@ -1,175 +1,180 @@
 import React, { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useNavigate } from "react-router-dom";
-import { FiTrash2, FiHeart, FiArrowLeft } from "react-icons/fi";
+import { FiTrash2, FiHeart, FiArrowLeft, FiShoppingCart } from "react-icons/fi";
 import axios from "axios";
+import { API_BASE_URL, getAuthHeaders, getImageUrl } from "../config/api";
+import {
+  addToLocalCart,
+  getLocalWishlist,
+  saveLocalWishlist,
+  toggleLocalWishlist,
+  STORE_EVENT,
+} from "../utils/store";
+import { useToast } from "../context/ToastContext";
 
 const Wishlist = () => {
   const navigate = useNavigate();
-  const [wishlistItems, setWishlistItems] = useState([]);
+  const { showToast } = useToast();
+  const [wishlistItems, setWishlistItems] = useState(getLocalWishlist());
 
-  const getToken = () => localStorage.getItem("token");
+  const loadWishlist = async () => {
+    const local = getLocalWishlist();
+    setWishlistItems(local);
 
-  const fetchWishlist = async () => {
+    const token = localStorage.getItem("token");
+    if (!token || token === "undefined" || token === "null") return;
+
     try {
-      const token = getToken();
-      const response = await axios.get("https://cooldrinkbackend.onrender.com/api/wishlist", {
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      const res = await axios.get(`${API_BASE_URL}/api/wishlist`, {
+        headers: getAuthHeaders(),
         withCredentials: true,
+        timeout: 4500,
       });
-      // ബാക്കെൻഡിൽ നിന്ന് കിട്ടുന്നത് { items: [...] } എന്ന ഫോർമാറ്റിൽ ആണെന്ന് ഉറപ്പുവരുത്തുക
-      setWishlistItems(response.data.items || response.data || []);
-    } catch (err) {
-      console.error("Error fetching wishlist", err);
+      const remote = res.data?.items || res.data || [];
+      if (Array.isArray(remote) && remote.length > 0 && local.length === 0) {
+        setWishlistItems(remote);
+        saveLocalWishlist(remote);
+      }
+    } catch {
+      // Local wishlist persists
     }
   };
 
   useEffect(() => {
-    fetchWishlist();
+    loadWishlist();
+    const sync = () => setWishlistItems(getLocalWishlist());
+    window.addEventListener(STORE_EVENT, sync);
+    return () => window.removeEventListener(STORE_EVENT, sync);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const removeFromWishlist = async (productId, e) => {
+  const handleRemove = async (item, e) => {
     if (e) e.stopPropagation();
-    try {
-      const token = getToken();
-      await axios.delete(`https://cooldrinkbackend.onrender.com/api/wishlist/${productId}`, {
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
-        withCredentials: true,
-      });
-      // UI-ൽ നിന്നും ഉടൻ തന്നെ നീക്കം ചെയ്യുന്നു
-      setWishlistItems((prev) =>
-        prev.filter((item) => item.productId !== productId && item.id !== productId && item._id !== productId),
-      );
-    } catch (err) {
-      console.error("Error removing from wishlist", err);
-    }
-  };
+    const id = String(item.productId || item.id || item._id);
+    const { items } = toggleLocalWishlist({ ...item, id });
+    setWishlistItems(items);
+    showToast("Removed from wishlist", "info");
 
-  const moveToCart = async (item, e) => {
-    if (e) e.stopPropagation();
-    const token = getToken();
-
-    // ബാക്കെൻഡ് ആവശ്യപ്പെടുന്ന ഫോർമാറ്റിലേക്ക് ഡാറ്റ മാറ്റുന്നു
-    const itemData = {
-      productId: item.productId || item.id || item._id,
-      title: item.title,
-      price: item.price,
-      img: item.img || item.bottleImage,
-    };
-
-    try {
-      await axios.post(
-        "https://cooldrinkbackend.onrender.com/api/cart/add",
-        { item: itemData },
-        {
-          headers: token ? { Authorization: `Bearer ${token}` } : {},
+    const token = localStorage.getItem("token");
+    if (token && token !== "undefined" && token !== "null") {
+      try {
+        await axios.delete(`${API_BASE_URL}/api/wishlist/${id}`, {
+          headers: getAuthHeaders(),
           withCredentials: true,
-        },
-      );
-
-      // കാർട്ടിലേക്ക് ആഡ് ചെയ്ത ശേഷം വിഷ്‌ലിസ്റ്റിൽ നിന്ന് നീക്കം ചെയ്യുന്നു
-      await removeFromWishlist(itemData.productId);
-      navigate("/cart");
-    } catch (err) {
-      console.error("Error moving item to cart", err);
-      alert("Failed to move item to cart");
+        });
+      } catch {
+        // Already removed locally
+      }
     }
   };
 
-  // 🟢 Image Source Function (വിട്ടുപോയത് ഇവിടെ ചേർത്തിട്ടുണ്ട്)
-  const getImageSrc = (item) => {
-    const imgSrc = item.img || item.bottleImage;
-    if (!imgSrc) return "/placeholder.png";
+  const handleMoveToCart = async (item, e) => {
+    if (e) e.stopPropagation();
+    addToLocalCart(item, 1);
+    const id = String(item.productId || item.id || item._id);
+    const { items } = toggleLocalWishlist({ ...item, id });
+    setWishlistItems(items);
+    showToast(`${item.title} moved to cart`, "success");
 
-    if (imgSrc.startsWith("http") || imgSrc.startsWith("/") || imgSrc.startsWith("data:")) {
-      return imgSrc;
+    const token = localStorage.getItem("token");
+    if (token && token !== "undefined" && token !== "null") {
+      try {
+        await axios.post(
+          `${API_BASE_URL}/api/cart/add`,
+          { item: { productId: id, title: item.title, price: item.price, img: getImageUrl(item.img), quantity: 1 } },
+          { headers: getAuthHeaders(), withCredentials: true }
+        );
+        await axios.delete(`${API_BASE_URL}/api/wishlist/${id}`, {
+          headers: getAuthHeaders(),
+          withCredentials: true,
+        });
+      } catch {
+        // Local stores already updated
+      }
     }
-    return `/drinks/${imgSrc}`;
   };
 
   return (
-    <div className="min-h-screen bg-[#030303] text-white pt-24 md:pt-32 pb-20 px-4 md:px-6 max-w-6xl mx-auto">
-      {/* Header Section */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-6 mb-10">
+    <div className="min-h-screen bg-[#05080d] text-white pt-28 sm:pt-32 pb-20 px-4 sm:px-6 max-w-6xl mx-auto">
+      <div className="flex flex-wrap justify-between items-center gap-4 mb-8">
         <button
           onClick={() => navigate(-1)}
-          className="flex items-center gap-2 text-gray-400 hover:text-pink-500 transition-all font-bold uppercase text-xs tracking-widest bg-white/5 py-2 px-4 rounded-full border border-white/5"
+          className="inline-flex items-center gap-2 text-gray-300 hover:text-pink-400 transition-all font-bold uppercase text-xs tracking-widest bg-white/5 py-2 px-4 rounded-full border border-white/10"
         >
           <FiArrowLeft /> Back
         </button>
-        <h1 className="text-2xl md:text-4xl font-black italic uppercase tracking-widest text-pink-500">
-          Your Wishlist ({wishlistItems.length})
+        <h1 className="text-2xl sm:text-4xl font-black italic uppercase tracking-tight">
+          Your <span className="text-pink-400">Wishlist</span> ({wishlistItems.length})
         </h1>
       </div>
 
-      <AnimatePresence mode="wait">
-        <motion.div className="relative z-10">
-          {wishlistItems.length > 0 ? (
-            <motion.div layout className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              <AnimatePresence>
-                {wishlistItems.map((item) => (
-                  <motion.div
-                    key={item.productId || item.id || item._id || Math.random()}
-                    layout
-                    initial={{ opacity: 0, scale: 0.9 }}
-                    animate={{ opacity: 1, scale: 1 }}
-                    exit={{ opacity: 0, scale: 0.9 }}
-                    transition={{ duration: 0.3 }}
-                    className="group flex flex-col p-6 bg-[#111111] border border-white/5 rounded-3xl hover:border-pink-500/50 transition-all"
-                  >
-                    <div className="w-full flex justify-center mb-4 h-40">
-                      <img
-                        src={getImageSrc(item)}
-                        alt={item.title}
-                        className="h-full object-contain drop-shadow-xl group-hover:scale-110 transition-transform duration-300"
-                      />
-                    </div>
-                    <h3 className="text-xl font-black italic uppercase truncate">{item.title}</h3>
-                    <p className="text-pink-500 font-bold mb-4 text-xl">₹{item.price}</p>
+      {wishlistItems.length === 0 ? (
+        <div className="text-center py-20 px-6 flex flex-col items-center gap-5 bg-[#0b111b] border border-white/10 rounded-[2rem]">
+          <div className="w-20 h-20 rounded-full bg-pink-500/10 border border-pink-400/20 flex items-center justify-center text-pink-400 text-4xl">
+            <FiHeart />
+          </div>
+          <h2 className="text-2xl sm:text-3xl font-black italic uppercase">Your Wishlist is Empty</h2>
+          <p className="text-gray-400 text-sm max-w-sm">Tap the heart icon on any drink to save your favorite flavors here.</p>
+          <button
+            onClick={() => navigate("/flavors")}
+            className="px-8 py-3.5 bg-gradient-to-r from-cyan-400 to-emerald-400 text-black font-black rounded-full uppercase text-xs tracking-widest hover:brightness-110 transition-all"
+          >
+            Discover Flavors
+          </button>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 sm:gap-6">
+          <AnimatePresence>
+            {wishlistItems.map((item) => {
+              const id = String(item.productId || item.id || item._id);
+              return (
+                <motion.div
+                  key={id}
+                  layout
+                  initial={{ opacity: 0, scale: 0.94 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0, scale: 0.9 }}
+                  onClick={() => navigate(`/product/${id}`, { state: { product: item } })}
+                  className="group flex flex-col p-5 bg-[#0b111b] border border-white/10 rounded-3xl hover:border-pink-400/40 transition-all cursor-pointer"
+                >
+                  <div className="w-full h-44 rounded-2xl overflow-hidden bg-black/40 mb-4">
+                    <img
+                      src={getImageUrl(item.img || item.bottleImage)}
+                      alt={item.title}
+                      onError={(e) => {
+                        e.currentTarget.onerror = null;
+                        e.currentTarget.src = "/drinks/sprite.jpg";
+                      }}
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                    />
+                  </div>
+                  <h3 className="text-lg font-black italic uppercase truncate">{item.title}</h3>
+                  <p className="text-cyan-400 font-black text-xl mt-1 mb-4">₹{item.price}</p>
 
-                    <div className="flex gap-3 mt-auto">
-                      <button
-                        onClick={(e) => moveToCart(item, e)}
-                        className="flex-1 py-3 bg-green-500/10 text-green-500 rounded-xl hover:bg-green-500 hover:text-black font-black uppercase text-xs tracking-widest transition-all"
-                      >
-                        Move to Cart
-                      </button>
-                      <button
-                        onClick={(e) => removeFromWishlist(item.productId || item.id || item._id, e)}
-                        className="p-3 bg-white/5 text-gray-400 hover:text-red-500 hover:bg-red-500/10 rounded-xl transition-all"
-                      >
-                        <FiTrash2 size={20} />
-                      </button>
-                    </div>
-                  </motion.div>
-                ))}
-              </AnimatePresence>
-            </motion.div>
-          ) : (
-            <EmptyState icon={<FiHeart />} title="Your Wishlist is Empty" navigate={navigate} />
-          )}
-        </motion.div>
-      </AnimatePresence>
+                  <div className="flex gap-2.5 mt-auto">
+                    <button
+                      onClick={(e) => handleMoveToCart(item, e)}
+                      className="flex-1 py-3 bg-cyan-400/15 text-cyan-300 border border-cyan-400/25 rounded-xl hover:bg-cyan-400 hover:text-black font-black uppercase text-[10px] tracking-widest flex items-center justify-center gap-1.5 transition-all"
+                    >
+                      <FiShoppingCart /> Move to Cart
+                    </button>
+                    <button
+                      onClick={(e) => handleRemove(item, e)}
+                      className="p-3 bg-red-500/10 text-red-400 hover:bg-red-500 hover:text-white rounded-xl transition-all"
+                      aria-label="Remove"
+                    >
+                      <FiTrash2 />
+                    </button>
+                  </div>
+                </motion.div>
+              );
+            })}
+          </AnimatePresence>
+        </div>
+      )}
     </div>
   );
 };
-
-const EmptyState = ({ icon, title, navigate }) => (
-  <motion.div
-    initial={{ opacity: 0, y: 20 }}
-    animate={{ opacity: 1, y: 0 }}
-    exit={{ opacity: 0, y: -20 }}
-    className="text-center py-20 flex flex-col items-center gap-6"
-  >
-    <div className="text-6xl text-pink-900/30">{icon}</div>
-    <h2 className="text-3xl font-black uppercase tracking-widest">{title}</h2>
-    <button
-      onClick={() => navigate("/flavors")}
-      className="px-8 py-4 bg-white/5 border border-white/10 rounded-full hover:bg-pink-500 hover:text-black hover:border-pink-500 font-bold uppercase text-xs tracking-widest transition-all"
-    >
-      Discover Flavors
-    </button>
-  </motion.div>
-);
 
 export default Wishlist;

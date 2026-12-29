@@ -1,188 +1,234 @@
 import React, { useState, useEffect } from "react";
 import { motion } from "framer-motion";
-import { FiPackage, FiClock, FiTruck, FiCheckCircle } from "react-icons/fi";
-import { Link } from "react-router-dom";
+import { FiPackage, FiClock, FiTruck, FiCheckCircle, FiRotateCw } from "react-icons/fi";
+import { Link, useNavigate } from "react-router-dom";
+import axios from "axios";
 import { useAuth } from "../context/AuthContext";
+import { API_BASE_URL, getAuthHeaders, getImageUrl } from "../config/api";
+import { addToLocalCart, getLocalOrders, STORE_EVENT } from "../utils/store";
+import { sampleOrdersData } from "../data/flavors";
+import { useToast } from "../context/ToastContext";
 
 const Orders = () => {
-  const [orders, setOrders] = useState([]);
   const { user } = useAuth();
+  const navigate = useNavigate();
+  const { showToast } = useToast();
+  const [orders, setOrders] = useState([]);
+  const [filter, setFilter] = useState("All");
+
+  const loadOrders = async () => {
+    const local = getLocalOrders();
+    let merged = [...local];
+
+    try {
+      const endpoint = user && localStorage.getItem("token") ? "/api/orders/my" : "/api/orders";
+      const res = await axios.get(`${API_BASE_URL}${endpoint}`, {
+        headers: getAuthHeaders(),
+        withCredentials: true,
+        timeout: 4500,
+      });
+      if (Array.isArray(res.data) && res.data.length > 0) {
+        const seen = new Set(res.data.map((o) => o.orderId || o.id));
+        merged = [...res.data, ...local.filter((o) => !seen.has(o.orderId || o.id))];
+      }
+    } catch {
+      // Offline / fallback
+    }
+
+    if (merged.length === 0) {
+      merged = sampleOrdersData;
+    }
+
+    const filteredByUser =
+      user?.email && local.some((o) => o.email === user.email)
+        ? merged.filter((o) => o.email === user.email)
+        : merged;
+
+    setOrders([...filteredByUser].sort((a, b) => (b.orderId || b.id || "").localeCompare(a.orderId || a.id || "")));
+  };
 
   useEffect(() => {
-    // ഓർഡറുകൾ എടുക്കാനുള്ള ഫങ്ഷൻ വേർതിരിച്ച് എഴുതുന്നു
-    const fetchOrders = () => {
-      const allOrders = JSON.parse(localStorage.getItem("orders")) || [];
-      const userOrders = user?.email ? allOrders.filter((order) => order.email === user.email) : allOrders;
-
-      // അറേ മ്യൂട്ടേഷൻ ഒഴിവാക്കാൻ spread operator ഉപയോഗിച്ച് reverse ചെയ്യുന്നു
-      setOrders([...userOrders].reverse());
-    };
-
-    // 1. കോമ്പോണന്റ് ലോഡ് ആകുമ്പോൾ ആദ്യം ഈ ഫങ്ഷൻ പ്രവർത്തിക്കും
-    fetchOrders();
-
-    // 2. അഡ്മിൻ വേറൊരു ടാബിലിരുന്ന് മാറ്റം വരുത്തിയാൽ അപ്പൊൾ തന്നെ അപ്ഡേറ്റ് ആവാൻ
-    window.addEventListener("storage", fetchOrders);
-
-    // 3. ഓട്ടോമാറ്റിക് റിഫ്രഷിന് വേണ്ടി ഓരോ 2 സെക്കൻഡിലും ഡാറ്റ ചെക്ക് ചെയ്യുന്നു (Polling)
-    const intervalId = setInterval(() => {
-      fetchOrders();
-    }, 2000);
-
-    // കോമ്പോണന്റ് അൺമൗണ്ട് ആകുമ്പോൾ ഇവന്റ് ലിസണറുകളും ഇന്റർവലും ക്ലീൻ ചെയ്യുന്നു
+    loadOrders();
+    window.addEventListener(STORE_EVENT, loadOrders);
+    window.addEventListener("storage", loadOrders);
     return () => {
-      window.removeEventListener("storage", fetchOrders);
-      clearInterval(intervalId);
+      window.removeEventListener(STORE_EVENT, loadOrders);
+      window.removeEventListener("storage", loadOrders);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user]);
 
-  // സ്റ്റാറ്റസ് അനുസരിച്ച് ഐക്കൺ മാറ്റാൻ
+  const handleReorder = (order) => {
+    (order.items || []).forEach((item) => addToLocalCart(item, item.quantity || 1));
+    showToast("Items added to cart!", "success");
+    navigate("/cart");
+  };
+
+  const getStatusStyle = (status) => {
+    switch (status) {
+      case "Pending":
+        return "text-amber-300 bg-amber-400/10 border-amber-400/30";
+      case "Shipped":
+        return "text-sky-300 bg-sky-400/10 border-sky-400/30";
+      case "Delivered":
+        return "text-emerald-300 bg-emerald-400/10 border-emerald-400/30";
+      default:
+        return "text-gray-300 bg-white/10 border-white/15";
+    }
+  };
+
   const getStatusIcon = (status) => {
     switch (status) {
       case "Pending":
-        return <FiClock className="text-yellow-400 text-lg" />;
+        return <FiClock />;
       case "Shipped":
-        return <FiTruck className="text-blue-400 text-lg" />;
+        return <FiTruck />;
       case "Delivered":
-        return <FiCheckCircle className="text-green-400 text-lg" />;
+        return <FiCheckCircle />;
       default:
-        return <FiPackage className="text-gray-400 text-lg" />;
+        return <FiPackage />;
     }
   };
 
-  // സ്റ്റാറ്റസ് അനുസരിച്ച് നിറം മാറ്റാൻ
-  const getStatusColor = (status) => {
-    switch (status) {
-      case "Pending":
-        return "text-yellow-400 bg-yellow-400/10 border-yellow-400/20";
-      case "Shipped":
-        return "text-blue-400 bg-blue-400/10 border-blue-400/20";
-      case "Delivered":
-        return "text-green-400 bg-green-400/10 border-green-400/20";
-      default:
-        return "text-gray-400 bg-gray-400/10 border-gray-400/20";
-    }
-  };
+  const visibleOrders = orders.filter((o) => filter === "All" || o.status === filter);
 
   return (
-    <div className="min-h-screen bg-[#0a0a0a] pt-32 pb-24 px-6 md:px-12">
-      <div className="max-w-4xl mx-auto">
-        {/* Header Section */}
-        <motion.div
-          initial={{ opacity: 0, y: -20 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="flex items-center gap-4 mb-10"
-        >
-          <div className="w-12 h-12 bg-blue-500/10 rounded-full flex items-center justify-center border border-blue-500/20 shadow-[0_0_15px_rgba(59,130,246,0.3)]">
-            <FiPackage className="text-2xl text-blue-500" />
+    <div className="min-h-screen bg-[#05080d] pt-28 sm:pt-32 pb-20 px-4 sm:px-6 max-w-5xl mx-auto text-white">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8">
+        <div className="flex items-center gap-4">
+          <div className="w-12 h-12 bg-cyan-500/15 rounded-2xl flex items-center justify-center border border-cyan-400/30 text-cyan-300 text-2xl">
+            <FiPackage />
           </div>
           <div>
-            <h1 className="text-3xl md:text-4xl font-black uppercase italic tracking-tighter text-white">
-              My <span className="text-blue-500">Orders</span>
+            <h1 className="text-3xl sm:text-4xl font-black uppercase italic tracking-tight">
+              My <span className="text-cyan-400">Orders</span>
             </h1>
-            <p className="text-gray-400 text-xs md:text-sm font-bold tracking-widest uppercase mt-1">
-              Track your recent purchases
+            <p className="text-gray-400 text-xs uppercase tracking-widest font-bold mt-0.5">
+              Track your chilled deliveries
             </p>
           </div>
-        </motion.div>
+        </div>
 
-        {/* Orders List */}
-        {orders.length === 0 ? (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            className="bg-white/5 border border-white/10 rounded-[30px] p-12 text-center flex flex-col items-center justify-center shadow-2xl"
-          >
-            <div className="w-24 h-24 bg-white/5 rounded-full flex items-center justify-center mb-6">
-              <FiPackage className="text-4xl text-gray-500" />
-            </div>
-            <h2 className="text-2xl font-black uppercase italic text-white mb-2 tracking-tighter">No Orders Yet</h2>
-            <p className="text-gray-400 mb-8 text-sm font-medium">
-              Looks like you haven't placed any orders. Start exploring our premium flavors!
-            </p>
-            <Link
-              to="/flavors"
-              className="bg-green-500 text-black px-8 py-3.5 rounded-full font-black uppercase tracking-widest text-xs hover:bg-green-400 transition-all duration-300 shadow-[0_0_20px_rgba(34,197,94,0.4)] hover:scale-105"
+        <div className="flex flex-wrap gap-2">
+          {["All", "Pending", "Shipped", "Delivered"].map((status) => (
+            <button
+              key={status}
+              onClick={() => setFilter(status)}
+              className={`px-3.5 py-2 rounded-xl text-[10px] font-black uppercase tracking-wider border transition-all ${
+                filter === status
+                  ? "bg-cyan-400 text-black border-transparent"
+                  : "bg-white/5 text-gray-300 border-white/10 hover:border-cyan-400/30"
+              }`}
             >
-              Start Shopping
-            </Link>
-          </motion.div>
-        ) : (
-          <div className="space-y-6">
-            {orders.map((order, index) => (
-              <motion.div
-                key={order.id}
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: index * 0.1 }}
-                className="bg-white/5 border border-white/10 rounded-3xl p-6 md:p-8 hover:border-white/20 transition-all duration-300 relative overflow-hidden group"
-              >
-                {/* Subtle gradient background effect on hover */}
-                <div className="absolute inset-0 bg-gradient-to-br from-blue-500/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500 pointer-events-none"></div>
+              {status}
+            </button>
+          ))}
+        </div>
+      </div>
 
-                {/* Order Meta Info */}
-                <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-white/10 pb-6 mb-6 relative z-10">
+      {visibleOrders.length === 0 ? (
+        <div className="bg-[#0b111b] border border-white/10 rounded-3xl p-12 text-center">
+          <FiPackage className="text-5xl text-gray-600 mx-auto mb-4" />
+          <h2 className="text-2xl font-black italic uppercase mb-2">No Orders Found</h2>
+          <p className="text-gray-400 text-sm mb-6">Start exploring Arctic Sip flavors to place your first order.</p>
+          <Link
+            to="/flavors"
+            className="inline-block px-7 py-3.5 rounded-full bg-gradient-to-r from-cyan-400 to-emerald-400 text-black font-black uppercase text-xs tracking-widest"
+          >
+            Start Shopping
+          </Link>
+        </div>
+      ) : (
+        <div className="space-y-5">
+          {visibleOrders.map((order, idx) => {
+            const oid = order.orderId || order.id;
+            const steps = ["Pending", "Shipped", "Delivered"];
+            const activeStep = steps.indexOf(order.status);
+
+            return (
+              <motion.div
+                key={oid}
+                initial={{ opacity: 0, y: 14 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: idx * 0.05 }}
+                className="bg-[#0b111b] border border-white/10 rounded-3xl p-5 sm:p-7 space-y-5"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-4">
                   <div>
-                    <p className="text-xs text-gray-500 font-mono mb-1 uppercase tracking-wider">
-                      Order ID: <span className="text-gray-300">{order.id}</span>
-                    </p>
-                    <p className="text-sm text-gray-400 font-bold">{order.date}</p>
+                    <p className="font-mono text-xs text-cyan-400 font-bold">{oid}</p>
+                    <p className="text-xs text-gray-400 mt-0.5">{order.date} • {order.paymentMethod}</p>
                   </div>
-                  <div
-                    className={`px-4 py-2 rounded-xl text-xs font-black uppercase tracking-widest border flex items-center gap-2 w-fit ${getStatusColor(order.status)}`}
+                  <span
+                    className={`px-3.5 py-1.5 rounded-full text-[10px] font-black uppercase tracking-widest border inline-flex items-center gap-1.5 ${getStatusStyle(order.status)}`}
                   >
-                    {getStatusIcon(order.status)}
-                    {order.status}
-                  </div>
+                    {getStatusIcon(order.status)} {order.status}
+                  </span>
                 </div>
 
-                {/* Order Items */}
-                <div className="space-y-4 relative z-10">
-                  {order.items?.map((item, idx) => (
-                    <div
-                      key={idx}
-                      className="flex items-center justify-between bg-black/20 p-3 rounded-2xl border border-white/5"
-                    >
-                      <div className="flex items-center gap-4">
-                        <div className="w-14 h-14 bg-white/5 rounded-xl flex items-center justify-center p-2 border border-white/5">
-                          {item.image ? (
-                            <img
-                              src={item.image}
-                              alt={item.title}
-                              className="w-full h-full object-contain drop-shadow-lg"
-                            />
-                          ) : (
-                            <FiPackage className="text-gray-500 text-xl" />
-                          )}
-                        </div>
-                        <div>
-                          <h3 className="text-white font-black text-sm tracking-wide">{item.title}</h3>
-                          <p className="text-gray-400 text-xs mt-1 font-bold">
-                            Qty: <span className="text-green-400">{item.quantity}</span>
-                          </p>
-                        </div>
-                      </div>
-                      <p className="text-white font-mono font-bold pr-2">₹{item.price * item.quantity}</p>
+                {/* Progress Timeline */}
+                <div className="grid grid-cols-3 gap-2">
+                  {steps.map((step, sIdx) => (
+                    <div key={step} className="space-y-1.5">
+                      <div
+                        className={`h-1.5 rounded-full transition-all ${
+                          sIdx <= activeStep ? "bg-gradient-to-r from-cyan-400 to-emerald-400" : "bg-white/10"
+                        }`}
+                      />
+                      <p className={`text-[10px] uppercase font-bold tracking-wider ${sIdx <= activeStep ? "text-cyan-300" : "text-gray-500"}`}>
+                        {step}
+                      </p>
                     </div>
                   ))}
                 </div>
 
-                {/* Order Summary & Address */}
-                <div className="mt-6 pt-6 border-t border-white/10 flex flex-col md:flex-row md:items-end justify-between gap-6 relative z-10">
-                  <div className="bg-black/30 p-4 rounded-2xl border border-white/5 max-w-sm">
-                    <p className="text-[10px] text-gray-500 uppercase tracking-widest font-black mb-2">Shipping To:</p>
-                    <p className="text-xs text-gray-300 leading-relaxed font-medium">{order.address}</p>
-                  </div>
-                  <div className="text-right bg-green-500/10 p-4 rounded-2xl border border-green-500/20 md:w-48 flex flex-col items-end justify-center">
-                    <p className="text-[10px] text-green-500 uppercase tracking-widest font-black mb-1">Total Amount:</p>
-                    <p className="text-2xl font-black italic text-white tracking-tighter">₹{order.total}</p>
+                {/* Items */}
+                <div className="space-y-2.5">
+                  {(order.items || []).map((item, iIdx) => (
+                    <div
+                      key={iIdx}
+                      className="flex items-center justify-between gap-3 bg-black/40 p-3 rounded-2xl border border-white/5"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <img
+                          src={getImageUrl(item.img || item.image || item.bottleImage)}
+                          alt={item.title}
+                          onError={(e) => {
+                            e.currentTarget.onerror = null;
+                            e.currentTarget.src = "/drinks/sprite.jpg";
+                          }}
+                          className="w-12 h-12 rounded-xl object-cover border border-white/10 shrink-0"
+                        />
+                        <div className="min-w-0">
+                          <h3 className="text-sm font-black truncate">{item.title}</h3>
+                          <p className="text-xs text-gray-400">Qty: {item.quantity}</p>
+                        </div>
+                      </div>
+                      <span className="font-mono font-bold text-sm shrink-0">₹{item.price * item.quantity}</span>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Footer */}
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-t border-white/10 pt-4">
+                  <p className="text-xs text-gray-400 max-w-md">{order.address}</p>
+                  <div className="flex items-center justify-between sm:justify-end gap-4">
+                    <button
+                      onClick={() => handleReorder(order)}
+                      className="px-4 py-2.5 rounded-xl bg-white/5 hover:bg-cyan-400 hover:text-black border border-white/10 text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1.5 transition-all"
+                    >
+                      <FiRotateCw /> Reorder
+                    </button>
+                    <div className="text-right">
+                      <p className="text-[10px] uppercase text-gray-500 font-bold">Total</p>
+                      <p className="text-2xl font-black italic text-white">₹{order.total}</p>
+                    </div>
                   </div>
                 </div>
               </motion.div>
-            ))}
-          </div>
-        )}
-      </div>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 };

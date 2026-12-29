@@ -1,16 +1,15 @@
-# React + Vite
+# Arctic Sip
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+**Arctic Sip** is a full-stack chilled beverages storefront built with React, Vite, Tailwind CSS, Framer Motion, Node.js, Express, and MongoDB.
 
-Currently, two official plugins are available:
+## Features
+- Curated catalog of 16+ sodas, energy drinks, fruit fizz & zero-sugar drinks
+- Dynamic hero carousel with swipe support & mobile controls
+- Search, category filtering, sorting, wishlist & promo codes (`ARCTIC10`, `FIRST50`)
+- Fully responsive across desktop, tablet & mobile with frosted-glass mobile bottom navigation
+- Complete checkout & live order tracking synced between frontend & backend
+- Responsive Admin panel (Dashboard, Analytics, Home Slider Manager, Inventory CRUD, Order Management)
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
-
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+## Local Setup
+1. **Backend:** `cd backend && npm install && npm run seed && npm start`
+2. **Frontend:** `cd frontend && npm install && npm run dev`

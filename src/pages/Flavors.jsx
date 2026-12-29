@@ -1,360 +1,384 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useState, useMemo } from "react";
 import { motion } from "framer-motion";
-import { useNavigate } from "react-router-dom";
-import { FiShoppingCart, FiHeart, FiArrowRight } from "react-icons/fi";
-import Lottie from "lottie-react";
-import gsap from "gsap";
-import { ScrollTrigger } from "gsap/ScrollTrigger";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import { FiShoppingCart, FiHeart, FiSearch, FiStar, FiX, FiArrowRight } from "react-icons/fi";
 import axios from "axios";
-
-// Local Lottie ഫയലും ബാക്കപ്പ് പ്രൊഡക്റ്റ് ഡാറ്റയും ഇംപോർട്ട് ചെയ്യുന്നു
-import flavorAnimation from "../assets/animation.json";
-import { flavorsData } from "../data/flavors";
-
-gsap.registerPlugin(ScrollTrigger);
-
-const LottieComponent = Lottie?.default || Lottie;
+import { flavorsData, categoriesData } from "../data/flavors";
+import { API_BASE_URL, getAuthHeaders, getImageUrl } from "../config/api";
+import { addToLocalCart, getLocalWishlist, toggleLocalWishlist, STORE_EVENT } from "../utils/store";
+import { useToast } from "../context/ToastContext";
 
 const Flavors = () => {
   const navigate = useNavigate();
-  const containerRef = useRef(null);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const { showToast } = useToast();
 
-  const [products, setProducts] = useState([]);
+  const [products, setProducts] = useState(flavorsData);
   const [loading, setLoading] = useState(true);
-  const [loadingItems, setLoadingItems] = useState({});
-  const [wishlistedItems, setWishlistedItems] = useState([]);
+  const [wishlistIds, setWishlistIds] = useState([]);
 
-  // ലോഗിൻ ചെയ്തിട്ടുണ്ടോ എന്ന് ചെക്ക് ചെയ്യാൻ ടോക്കൺ ഉപയോഗിക്കുന്നു
-  const isLoggedIn = !!localStorage.getItem("token");
+  const [searchQuery, setSearchQuery] = useState(searchParams.get("search") || "");
+  const [activeCategory, setActiveCategory] = useState(searchParams.get("category") || "All");
+  const [sortBy, setSortBy] = useState("featured");
 
-  // Wishlist ലോക്കൽ സ്റ്റോറേജിൽ നിന്ന് എടുക്കുന്നു (ലോഗിൻ ചെയ്തിട്ടുണ്ടെങ്കിൽ മാത്രം)
   useEffect(() => {
-    if (isLoggedIn) {
-      const savedWishlist = JSON.parse(localStorage.getItem("wishlist")) || [];
-      setWishlistedItems(savedWishlist.map((item) => item.id));
-    } else {
-      setWishlistedItems([]); // ലോഗിൻ ചെയ്തിട്ടില്ലെങ്കിൽ വിഷ്‌ലിസ്റ്റ് കാലിയാക്കുന്നു
-    }
-  }, [isLoggedIn]);
+    const q = searchParams.get("search");
+    const c = searchParams.get("category");
+    if (q !== null) setSearchQuery(q);
+    if (c) setActiveCategory(c);
+  }, [searchParams]);
 
-  // ബാക്കെൻഡിൽ നിന്നും പുതിയ പ്രോഡക്റ്റുകൾ ഫെച്ച് ചെയ്ത് പഴയതിനൊപ്പം ചേർക്കുന്നു
   useEffect(() => {
-    const fetchProducts = async () => {
-      try {
-        const response = await axios.get("https://cooldrinkbackend.onrender.com/api/products", {
-          withCredentials: true, // 🔥 സെഷൻ കുക്കികൾ ഉണ്ടെങ്കിൽ അത് കൈമാറാൻ
-        });
-        const fetchedProducts = Array.isArray(response.data) ? response.data : response.data?.products || [];
-
-        // ബാക്കെൻഡ് ഡാറ്റ ഫോർമാറ്റ് ചെയ്യുന്നു
-        const backendProducts = fetchedProducts.map((item) => ({
-          ...item,
-          id: item._id || Math.random().toString(),
-          title: item.title || "Unknown Flavor",
-          price: item.price || 99,
-          bgColor: item.bgColor || "#22c55e",
-          bottleImage: item.img || item.bottleImage || "",
-          isBackend: true,
-        }));
-
-        // ലോക്കൽ ഡാറ്റയ്ക്ക് id-യും വിലയും ഉറപ്പാക്കുന്നു
-        const formattedLocalData = flavorsData.map((item, index) => ({
-          ...item,
-          id: item.id || `local-${index}`,
-          price: item.price || 99,
-        }));
-
-        setProducts([...formattedLocalData, ...backendProducts]);
-      } catch (error) {
-        console.error("Error fetching products from backend:", error);
-        // Error വന്നാൽ ലോക്കൽ ഡാറ്റ മാത്രം കാണിക്കുക
-        const formattedLocalData = flavorsData.map((item, index) => ({
-          ...item,
-          id: item.id || `local-${index}`,
-          price: item.price || 99,
-        }));
-        setProducts(formattedLocalData);
-      } finally {
-        setLoading(false);
-      }
+    const syncWish = () => {
+      setWishlistIds(getLocalWishlist().map((i) => String(i.productId || i.id || i._id)));
     };
-
-    fetchProducts();
+    syncWish();
+    window.addEventListener(STORE_EVENT, syncWish);
+    window.addEventListener("storage", syncWish);
+    return () => {
+      window.removeEventListener(STORE_EVENT, syncWish);
+      window.removeEventListener("storage", syncWish);
+    };
   }, []);
 
-  // GSAP Animations
   useEffect(() => {
-    if (loading) return;
+    let active = true;
+    const fetchProducts = async () => {
+      try {
+        const res = await axios.get(`${API_BASE_URL}/api/products`, { timeout: 5000 });
+        if (!active) return;
+        const remote = Array.isArray(res.data) ? res.data : res.data?.products || [];
+        if (remote.length > 0) {
+          const seen = new Set(remote.map((item) => (item.title || "").toLowerCase()));
+          const merged = [
+            ...remote.map((item) => ({
+              ...item,
+              id: item._id || item.id,
+              price: Number(item.price) || 49,
+              bgColor: item.bgColor || "#06b6d4",
+            })),
+            ...flavorsData.filter((l) => !seen.has((l.title || "").toLowerCase())),
+          ];
+          setProducts(merged);
+        }
+      } catch {
+        // Use rich local flavorsData seamlessly
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+    fetchProducts();
+    return () => {
+      active = false;
+    };
+  }, []);
 
-    const ctx = gsap.context(() => {
-      gsap.from(".gsap-header-badge", { y: -30, opacity: 0, duration: 0.8, ease: "back.out(1.5)" });
-      gsap.from(".gsap-header-title span", {
-        y: 50,
-        opacity: 0,
-        stagger: 0.1,
-        duration: 1,
-        ease: "power3.out",
-        delay: 0.1,
-      });
-      gsap.from(".gsap-stat-item", {
-        scrollTrigger: { trigger: ".gsap-stats-container", start: "top 90%" },
-        y: 40,
-        opacity: 0,
-        stagger: 0.1,
-        duration: 0.8,
-        ease: "power2.out",
-      });
-    }, containerRef);
+  const filtered = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    let list = products.filter((item) => {
+      const catMatch =
+        activeCategory === "All" ||
+        (item.category || "").toLowerCase() === activeCategory.toLowerCase() ||
+        (activeCategory === "Zero Sugar" && item.isZeroSugar);
+      const queryMatch =
+        !q ||
+        (item.title || "").toLowerCase().includes(q) ||
+        (item.subtitle || "").toLowerCase().includes(q) ||
+        (item.category || "").toLowerCase().includes(q) ||
+        (item.description || "").toLowerCase().includes(q);
+      return catMatch && queryMatch;
+    });
 
-    return () => ctx.revert();
-  }, [loading]);
+    if (sortBy === "price-asc") list = [...list].sort((a, b) => Number(a.price) - Number(b.price));
+    else if (sortBy === "price-desc") list = [...list].sort((a, b) => Number(b.price) - Number(a.price));
+    else if (sortBy === "rating") list = [...list].sort((a, b) => (Number(b.rating) || 0) - (Number(a.rating) || 0));
 
-  const getProductImageSrc = (item) => {
-    const imgSrc = item.bottleImage || item.img;
-    if (!imgSrc) return "/placeholder.png";
+    return list;
+  }, [products, activeCategory, searchQuery, sortBy]);
 
-    if (imgSrc.startsWith("http") || imgSrc.startsWith("/") || imgSrc.startsWith("data:")) {
-      return imgSrc;
+  const handleCategoryChange = (cat) => {
+    setActiveCategory(cat);
+    const next = new URLSearchParams(searchParams);
+    if (cat === "All") next.delete("category");
+    else next.set("category", cat);
+    setSearchParams(next, { replace: true });
+  };
+
+  const handleAddToCart = async (e, item) => {
+    e.stopPropagation();
+    addToLocalCart(item, 1);
+    showToast(`${item.title} added to cart`, "success");
+
+    const token = localStorage.getItem("token");
+    if (token && token !== "undefined" && token !== "null") {
+      try {
+        await axios.post(
+          `${API_BASE_URL}/api/cart`,
+          {
+            productId: item._id || item.id,
+            title: item.title,
+            price: item.price,
+            quantity: 1,
+            img: getImageUrl(item.img || item.bottleImage),
+            bgColor: item.bgColor || "#06b6d4",
+          },
+          { headers: getAuthHeaders(), withCredentials: true }
+        );
+      } catch {
+        // Local cart persisted
+      }
     }
-    return `/drinks/${imgSrc}`;
   };
 
-  const handleViewDetails = (item) => {
-    const productWithImage = { ...item, displayImage: getProductImageSrc(item) };
-    navigate(`/product/${item.id}`, { state: { product: productWithImage } });
+  const handleOrderNow = (e, item) => {
+    e.stopPropagation();
+    navigate("/checkout", { state: { product: item } });
   };
 
-  // ലോഗിൻ ചെയ്യാത്തവർ ഓർഡർ നൗ ക്ലിക്ക് ചെയ്യുമ്പോൾ തടയുന്നു
-  const handleOrderNow = (item) => {
-    if (!isLoggedIn) {
-      alert("Please login first!");
-      navigate("/login");
-      return;
-    }
-    navigate("/checkout", { state: { product: item, productId: item.id } });
-  };
-
-  // ടോഗിൾ വിഷ്‌ലിസ്റ്റ് ഫംഗ്ഷൻ (ലോഗിൻ ചെക്കിംഗ് ഉൾപ്പെടുത്തി)
   const handleToggleWishlist = async (e, item) => {
     e.stopPropagation();
+    const { added } = toggleLocalWishlist(item);
+    showToast(added ? `${item.title} saved to wishlist` : `Removed from wishlist`, added ? "success" : "info");
 
-    // ലോഗിൻ ടോക്കൺ ഉണ്ടോ എന്ന് ആദ്യം തന്നെ ചെക്ക് ചെയ്യുന്നു
     const token = localStorage.getItem("token");
-    if (!token) {
-      alert("Please login first!");
-      navigate("/login");
-      return; // ലോഗിൻ ഇല്ലാത്തവർക്ക് ഇവിടെവെച്ച് ഫംഗ്ഷൻ നിർത്തുന്നു
-    }
-
-    setLoadingItems((prev) => ({ ...prev, [item.id]: true }));
-
-    const imagePath = getProductImageSrc(item);
-    const existingWishlist = JSON.parse(localStorage.getItem("wishlist")) || [];
-    const isAlreadyWishlisted = existingWishlist.find((i) => i.id === item.id);
-    const user = localStorage.getItem("user");
-
-    const config = {
-      headers: { Authorization: `Bearer ${token}` },
-      withCredentials: true,
-    };
-
-    if (isAlreadyWishlisted) {
-      // 🔴 വിഷ്‌ലിസ്റ്റിൽ ഉണ്ടെങ്കിൽ ഡിലീറ്റ് ചെയ്യാനുള്ള ലോജിക്
-      const updatedWishlist = existingWishlist.filter((i) => i.id !== item.id);
-      localStorage.setItem("wishlist", JSON.stringify(updatedWishlist));
-      setWishlistedItems((prev) => prev.filter((id) => id !== item.id));
-
-      if (token || user) {
-        try {
-          await axios.delete(`https://cooldrinkbackend.onrender.com/api/wishlist/${item.id}`, config);
-        } catch (error) {
-          console.error("Error removing from backend wishlist:", error);
+    if (token && token !== "undefined" && token !== "null") {
+      const id = String(item._id || item.id);
+      try {
+        if (added) {
+          await axios.post(
+            `${API_BASE_URL}/api/wishlist/add`,
+            {
+              item: {
+                productId: id,
+                title: item.title,
+                price: item.price,
+                img: getImageUrl(item.img || item.bottleImage),
+              },
+            },
+            { headers: getAuthHeaders(), withCredentials: true }
+          );
+        } else {
+          await axios.delete(`${API_BASE_URL}/api/wishlist/${id}`, {
+            headers: getAuthHeaders(),
+            withCredentials: true,
+          });
         }
-      }
-    } else {
-      // 🟢 വിഷ്‌ലിസ്റ്റിൽ ഇല്ലെങ്കിൽ ആഡ് ചെയ്യാനുള്ള ലോജിക്
-      const cartFormatItem = {
-        id: item.id,
-        title: item.title,
-        price: item.price || 99,
-        img: imagePath,
-        bgColor: item.bgColor,
-      };
-
-      localStorage.setItem("wishlist", JSON.stringify([...existingWishlist, cartFormatItem]));
-      setWishlistedItems((prev) => [...prev, item.id]);
-
-      if (token || user) {
-        try {
-          const payload = { item: cartFormatItem };
-          await axios.post("https://cooldrinkbackend.onrender.com/api/wishlist/add", payload, config);
-        } catch (error) {
-          console.error("Error adding to wishlist:", error.response?.data || error.message);
-        }
+      } catch {
+        // Local wishlist persisted
       }
     }
-
-    setLoadingItems((prev) => ({ ...prev, [item.id]: false }));
-  };
-
-  const containerVariants = {
-    hidden: { opacity: 0 },
-    visible: { opacity: 1, transition: { staggerChildren: 0.1, delayChildren: 0.2 } },
-  };
-
-  const cardVariants = {
-    hidden: { opacity: 0, y: 30 },
-    visible: { opacity: 1, y: 0, transition: { duration: 0.5, ease: "easeOut" } },
   };
 
   return (
-    <div
-      ref={containerRef}
-      className="relative pt-32 pb-20 px-4 md:px-6 max-w-7xl mx-auto min-h-screen text-white overflow-hidden"
-    >
-      <div className="absolute inset-0 z-0 opacity-15 pointer-events-none flex justify-center items-center overflow-hidden transform-gpu">
-        {LottieComponent && flavorAnimation && (
-          <LottieComponent
-            animationData={flavorAnimation}
-            loop={true}
-            autoplay={true}
-            className="w-full h-[120%] object-cover"
-          />
-        )}
-      </div>
+    <div className="relative pt-28 sm:pt-32 pb-20 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto min-h-screen text-white">
+      {/* Background Ambient Blobs */}
+      <div className="fixed top-20 left-1/4 w-72 sm:w-[500px] h-72 sm:h-[500px] bg-cyan-500/10 blur-[120px] -z-10 rounded-full pointer-events-none" />
+      <div className="fixed bottom-10 right-1/4 w-72 sm:w-[450px] h-72 sm:h-[450px] bg-emerald-500/10 blur-[120px] -z-10 rounded-full pointer-events-none" />
 
-      <div className="absolute top-[-10%] left-1/4 w-[300px] md:w-[600px] h-[300px] md:h-[600px] bg-green-500/10 blur-[80px] -z-10 rounded-full pointer-events-none" />
-      <div className="absolute bottom-[20%] right-1/4 w-[300px] md:w-[500px] h-[300px] md:h-[500px] bg-green-400/5 blur-[80px] -z-10 rounded-full pointer-events-none" />
-
-      <div className="text-center mb-16 md:mb-24 relative z-10">
-        <div className="overflow-hidden mb-4">
-          <span className="gsap-header-badge text-green-500 font-black tracking-[0.4em] uppercase text-[9px] md:text-[11px] inline-block border border-green-500/30 py-2.5 px-8 rounded-full bg-[#111] shadow-[0_0_20px_rgba(34,197,94,0.1)]">
-            Discover Refreshment
-          </span>
-        </div>
-        <h1 className="gsap-header-title text-4xl md:text-8xl font-black uppercase tracking-tighter italic leading-tight md:leading-none overflow-hidden flex flex-wrap justify-center gap-2 md:gap-4">
-          <span className="block">Our</span>
-          <span className="text-green-500 relative inline-block">
-            Collection
-            <motion.div
-              initial={{ width: 0 }}
-              whileInView={{ width: "100%" }}
-              viewport={{ once: true }}
-              transition={{ delay: 0.8, duration: 1 }}
-              className="absolute -bottom-1 left-0 h-[3px] md:h-[6px] bg-green-500 rounded-full opacity-60"
-            />
-          </span>
+      {/* Header */}
+      <div className="text-center mb-10 sm:mb-12">
+        <span className="inline-block text-cyan-300 font-black tracking-[0.3em] uppercase text-[10px] border border-cyan-500/30 py-1.5 px-5 rounded-full bg-cyan-500/10 mb-4">
+          Arctic Sip Collection
+        </span>
+        <h1 className="text-4xl sm:text-6xl lg:text-7xl font-black uppercase italic tracking-tighter">
+          All <span className="text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 to-emerald-400">Flavors</span>
         </h1>
+        <p className="text-sm text-gray-400 mt-3 max-w-lg mx-auto">
+          Browse {products.length}+ ice-cold sodas, energy boosts, fruit fizz blends, and zero-sugar classics.
+        </p>
       </div>
 
-      {loading ? (
-        <div className="flex flex-col items-center justify-center py-20 gap-4 relative z-20 min-h-[40vh]">
-          <div className="w-12 h-12 border-4 border-green-500/20 border-t-green-500 rounded-full animate-spin" />
-          <span className="text-gray-500 italic text-xs tracking-widest uppercase">Loading Flavors...</span>
+      {/* Controls Bar */}
+      <div className="bg-[#0b111b]/90 border border-white/10 rounded-3xl p-4 sm:p-5 backdrop-blur-xl mb-8 space-y-4">
+        <div className="flex flex-col sm:flex-row gap-3">
+          <div className="relative flex-1">
+            <FiSearch className="absolute left-4 top-1/2 -translate-y-1/2 text-cyan-400" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search flavors, brands, or categories..."
+              className="w-full pl-11 pr-10 py-3 rounded-2xl bg-black/50 border border-white/10 focus:border-cyan-400 outline-none text-sm text-white placeholder:text-gray-500"
+            />
+            {searchQuery && (
+              <button
+                onClick={() => setSearchQuery("")}
+                className="absolute right-3.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-white"
+              >
+                <FiX />
+              </button>
+            )}
+          </div>
+
+          <select
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value)}
+            className="px-4 py-3 rounded-2xl bg-black/50 border border-white/10 focus:border-cyan-400 outline-none text-sm text-white font-semibold sm:w-52"
+          >
+            <option value="featured" className="bg-[#0b111b]">Sort: Featured</option>
+            <option value="price-asc" className="bg-[#0b111b]">Price: Low to High</option>
+            <option value="price-desc" className="bg-[#0b111b]">Price: High to Low</option>
+            <option value="rating" className="bg-[#0b111b]">Top Rated</option>
+          </select>
         </div>
-      ) : products.length === 0 ? (
-        <div className="text-center py-20 text-gray-500 font-bold uppercase tracking-widest text-sm relative z-20">
-          No Flavors Available Right Now.
+
+        <div className="flex items-center justify-between gap-4 flex-wrap">
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1 max-w-full">
+            {categoriesData.map((cat) => {
+              const active = activeCategory === cat.name;
+              return (
+                <button
+                  key={cat.name}
+                  onClick={() => handleCategoryChange(cat.name)}
+                  className={`px-4 py-2 rounded-full text-[11px] font-bold uppercase tracking-wider whitespace-nowrap border transition-all ${
+                    active
+                      ? "bg-gradient-to-r from-cyan-400 to-emerald-400 text-black border-transparent"
+                      : "bg-white/[0.04] text-gray-300 border-white/10 hover:border-cyan-400/40"
+                  }`}
+                >
+                  {cat.label}
+                </button>
+              );
+            })}
+          </div>
+          <span className="text-xs text-gray-400 font-semibold">
+            Showing <span className="text-white">{filtered.length}</span> drinks
+          </span>
+        </div>
+      </div>
+
+      {/* Product Grid */}
+      {loading && products.length === 0 ? (
+        <div className="flex flex-col items-center justify-center py-20 gap-3">
+          <div className="w-10 h-10 border-4 border-cyan-500/20 border-t-cyan-400 rounded-full animate-spin" />
+          <span className="text-gray-400 text-xs uppercase tracking-widest font-bold">Loading Drinks...</span>
+        </div>
+      ) : filtered.length === 0 ? (
+        <div className="text-center py-20 bg-white/[0.03] border border-white/10 rounded-3xl">
+          <p className="text-xl font-black uppercase italic text-white mb-2">No matching flavors</p>
+          <p className="text-sm text-gray-400 mb-6">Try clearing your search or choosing another category.</p>
+          <button
+            onClick={() => {
+              setSearchQuery("");
+              handleCategoryChange("All");
+            }}
+            className="px-6 py-3 rounded-full bg-cyan-400 text-black font-black text-xs uppercase tracking-widest hover:bg-cyan-300 transition-colors"
+          >
+            Reset Filters
+          </button>
         </div>
       ) : (
-        <motion.div
-          variants={containerVariants}
-          initial="hidden"
-          whileInView="visible"
-          viewport={{ once: true, margin: "0px" }}
-          className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 md:gap-10 relative z-20"
-        >
-          {products.map((item) => {
-            const itemColor = item.bgColor || "#22c55e";
-            // 💡 ഇവിടെയാണ് മെയിൻ മാറ്റം: ലോഗിൻ ചെയ്തിട്ടുണ്ടെങ്കിൽ മാത്രം വിഷ്‌ലിസ്റ്റ് കളർ കാണിക്കുന്നു
-            const isWishlisted = isLoggedIn && wishlistedItems.includes(item.id);
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5 sm:gap-6">
+          {filtered.map((item, idx) => {
+            const id = String(item._id || item.id);
+            const itemColor = item.bgColor || "#06b6d4";
+            const isWishlisted = wishlistIds.includes(id);
+            const discount =
+              item.originalPrice && item.originalPrice > item.price
+                ? Math.round(((item.originalPrice - item.price) / item.originalPrice) * 100)
+                : 0;
 
             return (
               <motion.div
-                key={item.id}
-                variants={cardVariants}
-                whileHover={{ y: -10 }}
-                className="group relative bg-[#131313] border border-white/5 p-5 md:p-10 rounded-[30px] md:rounded-[50px] flex flex-col items-center transition-all duration-300 hover:border-green-500/30 hover:bg-[#1a1a1a]"
+                key={id}
+                initial={{ opacity: 0, y: 16 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.3, delay: Math.min(idx * 0.03, 0.2) }}
+                onClick={() => navigate(`/product/${id}`, { state: { product: item } })}
+                className="group relative bg-[#0b111b]/90 border border-white/10 p-4 sm:p-5 rounded-3xl flex flex-col hover:border-cyan-400/40 transition-all cursor-pointer"
               >
-                <button
-                  onClick={(e) => handleToggleWishlist(e, item)}
-                  disabled={loadingItems[item.id]}
-                  style={
-                    isWishlisted
-                      ? { color: itemColor, backgroundColor: `${itemColor}20`, borderColor: `${itemColor}40` }
-                      : {}
-                  }
-                  className={`absolute top-4 right-4 md:top-8 md:right-8 p-2.5 md:p-4 rounded-full md:rounded-2xl transition-all duration-300 z-30 group/heart border ${
-                    isWishlisted ? "" : "bg-black/40 text-white/40 border-white/10 hover:bg-black"
-                  }`}
-                >
-                  <FiHeart
-                    className={`text-lg md:text-2xl transition-all duration-300 ${isWishlisted ? "fill-current" : "group-hover/heart:fill-current group-hover/heart:text-white"}`}
-                  />
-                </button>
+                <div className="flex items-center justify-between absolute top-4 left-4 right-4 z-20 pointer-events-none">
+                  {discount > 0 ? (
+                    <span className="px-2.5 py-1 rounded-full bg-cyan-400 text-black text-[10px] font-black uppercase">
+                      -{discount}%
+                    </span>
+                  ) : item.badge ? (
+                    <span className="px-2.5 py-1 rounded-full bg-black/60 border border-white/15 text-cyan-300 text-[9px] font-bold uppercase">
+                      {item.badge}
+                    </span>
+                  ) : (
+                    <span />
+                  )}
 
-                <div
-                  className="h-48 md:h-80 w-full flex justify-center items-center mb-6 md:mb-10 cursor-pointer relative"
-                  onClick={() => handleViewDetails(item)}
-                >
+                  <button
+                    onClick={(e) => handleToggleWishlist(e, item)}
+                    aria-label="Toggle wishlist"
+                    className={`pointer-events-auto p-2 rounded-full border backdrop-blur-md transition-all ${
+                      isWishlisted
+                        ? "bg-pink-500/20 border-pink-400/50 text-pink-400"
+                        : "bg-black/50 border-white/15 text-white/60 hover:text-pink-400"
+                    }`}
+                  >
+                    <FiHeart className={isWishlisted ? "fill-current" : ""} />
+                  </button>
+                </div>
+
+                <div className="h-48 w-full rounded-2xl bg-black/40 overflow-hidden flex items-center justify-center mb-4 relative">
                   <div
-                    className="absolute w-32 md:w-48 h-32 md:h-48 blur-[40px] rounded-full scale-75 group-hover:scale-100 transition-transform duration-500 opacity-40"
+                    className="absolute w-28 h-28 blur-[45px] rounded-full opacity-35 pointer-events-none"
                     style={{ backgroundColor: itemColor }}
                   />
                   <img
-                    src={getProductImageSrc(item)}
-                    alt={item.title || "Product"}
+                    src={getImageUrl(item.img || item.bottleImage)}
+                    alt={item.title}
                     onError={(e) => {
-                      e.target.src = "/placeholder.png";
+                      e.currentTarget.onerror = null;
+                      e.currentTarget.src = "/drinks/sprite.jpg";
                     }}
-                    className="h-full object-contain drop-shadow-xl z-20 transform transition-transform duration-500 group-hover:scale-110 group-hover:rotate-6"
+                    className="w-full h-full object-cover z-10 group-hover:scale-105 transition-transform duration-500"
                   />
                 </div>
 
-                <div className="text-center space-y-2 md:space-y-3 mb-6 md:mb-8 w-full relative z-20">
-                  <h3 className="text-xl md:text-4xl font-black italic uppercase tracking-tighter group-hover:text-green-400 transition-colors duration-300 truncate w-full">
-                    {item.title}
-                  </h3>
-                  <div className="flex justify-center items-end gap-2 md:gap-3">
-                    <span className="text-xl md:text-3xl font-black text-white">
-                      ₹{Number(item.price) ? Number(item.price) : 99}
-                    </span>
-                  </div>
+                <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-gray-400 mb-1">
+                  <span>{item.category || "Chilled"} • {item.volume || "330 ml"}</span>
+                  <span className="inline-flex items-center gap-1 text-amber-400">
+                    <FiStar className="fill-current" /> {item.rating || 4.8}
+                  </span>
                 </div>
 
-                <div className="flex flex-col gap-2.5 w-full relative z-30">
+                <h3 className="text-lg font-black italic uppercase tracking-tight text-white group-hover:text-cyan-300 transition-colors line-clamp-1">
+                  {item.title}
+                </h3>
+                <p className="text-xs text-gray-400 line-clamp-1 mb-4">{item.subtitle || item.tagline}</p>
+
+                <div className="flex items-baseline gap-2 mb-4">
+                  <span className="text-2xl font-black text-white">₹{item.price}</span>
+                  {item.originalPrice && item.originalPrice > item.price && (
+                    <span className="text-xs text-gray-500 line-through">₹{item.originalPrice}</span>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 mt-auto">
                   <button
-                    onClick={() => handleViewDetails(item)}
-                    className="w-full py-3.5 md:py-5 rounded-full bg-white/5 border border-white/10 text-white font-black uppercase text-[9px] md:text-[11px] tracking-[0.2em] hover:bg-white hover:text-black transition-all duration-300 flex items-center justify-center gap-2"
+                    onClick={(e) => handleAddToCart(e, item)}
+                    className="py-2.5 px-3 rounded-xl bg-white/5 border border-white/10 hover:bg-white hover:text-black text-[10px] font-black uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all"
                   >
-                    View Details <FiArrowRight />
+                    <FiShoppingCart /> Add
                   </button>
                   <button
-                    onClick={() => handleOrderNow(item)}
-                    className="w-full py-3.5 md:py-5 rounded-full bg-green-500 text-black font-black uppercase text-[9px] md:text-[11px] tracking-[0.2em] hover:bg-green-400 transition-all duration-300 flex items-center justify-center gap-2"
+                    onClick={(e) => handleOrderNow(e, item)}
+                    className="py-2.5 px-3 rounded-xl bg-gradient-to-r from-cyan-400 to-emerald-400 text-black text-[10px] font-black uppercase tracking-wider flex items-center justify-center gap-1.5 hover:brightness-110 transition-all"
                   >
-                    Order Now <FiShoppingCart />
+                    Buy <FiArrowRight />
                   </button>
                 </div>
               </motion.div>
             );
           })}
-        </motion.div>
+        </div>
       )}
 
-      {/* Statistics Section */}
-      <div className="gsap-stats-container mt-24 md:mt-40 grid grid-cols-2 md:grid-cols-4 gap-6 md:gap-8 border-t border-white/10 pt-16 md:pt-20 text-center relative z-20">
+      {/* Stats Strip */}
+      <div className="mt-16 sm:mt-24 grid grid-cols-2 md:grid-cols-4 gap-4 border-t border-white/10 pt-12 text-center">
         {[
-          { label: "Unique Flavors", val: "12+" },
-          { label: "Happy Community", val: "50k+" },
-          { label: "Global Outlets", val: "100+" },
-          { label: "Countries Active", val: "10+" },
-        ].map((stat, i) => (
-          <div key={i} className="gsap-stat-item overflow-hidden">
-            <h4 className="text-3xl md:text-6xl font-black italic text-green-500 mb-2 drop-shadow-[0_0_15px_rgba(34,197,94,0.3)]">
-              {stat.val}
-            </h4>
-            <p className="text-gray-400 text-[8px] md:text-[10px] uppercase tracking-[0.3em] font-bold">{stat.label}</p>
+          { label: "Curated Flavors", val: `${products.length}+` },
+          { label: "Happy Sippers", val: "50K+" },
+          { label: "Avg Delivery", val: "28m" },
+          { label: "Customer Rating", val: "4.9★" },
+        ].map((stat) => (
+          <div key={stat.label} className="p-5 rounded-3xl bg-white/[0.03] border border-white/10">
+            <h4 className="text-3xl sm:text-4xl font-black italic text-cyan-400 mb-1">{stat.val}</h4>
+            <p className="text-gray-400 text-[10px] uppercase tracking-[0.2em] font-bold">{stat.label}</p>
           </div>
         ))}
       </div>

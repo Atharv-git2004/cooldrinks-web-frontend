@@ -1,226 +1,192 @@
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { FiChevronLeft, FiChevronRight, FiArrowRight } from "react-icons/fi";
-import { flavorsData } from "../../data/flavors";
+import { useNavigate } from "react-router-dom";
+import { FiChevronLeft, FiChevronRight, FiArrowRight, FiZap } from "react-icons/fi";
+import { heroSlidesData } from "../../data/flavors";
+import { getImageUrl } from "../../config/api";
 import DrinkBottle from "./DrinkBottle";
 import Button from "../ui/Button";
 
-// Swipe Threshold configurations for accurate detection
-const swipeConfidenceThreshold = 10000;
-const swipePower = (offset, velocity) => {
-  return Math.abs(offset) * velocity;
-};
+const swipeConfidenceThreshold = 8000;
+const swipePower = (offset, velocity) => Math.abs(offset) * velocity;
 
 const HeroCarousel = ({ onColorChange, heroData }) => {
+  const navigate = useNavigate();
   const [index, setIndex] = useState(0);
   const [direction, setDirection] = useState(0);
 
-  // Logic to dynamically handle single items, arrays from backend, or fallback data
   const displayData = useMemo(() => {
-    if (!heroData || (Array.isArray(heroData) && heroData.length === 0)) {
-      return flavorsData;
-    }
+    const source = Array.isArray(heroData) && heroData.length > 0 ? heroData : heroSlidesData;
+    const vibrantColors = ["#06b6d4", "#dc2626", "#16a34a", "#ea580c", "#2563eb"];
 
-    // Standardize raw input into an iterable array
-    const items = Array.isArray(heroData) ? heroData : [heroData];
-    
-    // Aesthetic premium fallback colors if background color is undefined
-    const vibrantColors = ["#22c55e", "#ec4899", "#3b82f6", "#f97316", "#a855f7"];
-
-    return items.map((item, idx) => {
-      let finalImageUrl = item.imageUrl || item.image || item.bottleImage;
-
-      if (finalImageUrl) {
-        if (!finalImageUrl.startsWith("http") && !finalImageUrl.startsWith("/") && !finalImageUrl.startsWith("data:")) {
-          let cleanPath = finalImageUrl.replace(/\\/g, "/");
-          const fileName = cleanPath.split("/").pop();
-          const encodedFileName = encodeURIComponent(fileName);
-          finalImageUrl = `http://localhost:5000/uploads/${encodedFileName}`;
-        }
-      } else {
-        finalImageUrl = "/placeholder.png";
-      }
-
-      return {
-        id: item._id || item.id || `slide-${idx}`,
-        title: item.mainTitle || "Premium Flavor",
-        subtitle: item.subTitle || "Handcrafted Refreshment",
-        description: item.description || "Experience the ultimate refreshing taste built for premium flavor enthusiasts.",
-        bottleImage: finalImageUrl,
-        bgColor: item.bgColor || vibrantColors[idx % vibrantColors.length],
-      };
-    });
+    return source.map((item, idx) => ({
+      id: item._id || item.id || `slide-${idx}`,
+      title: item.mainTitle || item.title || "Arctic Sip",
+      subtitle: item.subTitle || item.subtitle || "Sub-Zero Refreshment",
+      description:
+        item.description ||
+        "Discover curated ice-cold sodas, energy boosts, and sparkling fruit classics delivered frosty to your door.",
+      bottleImage: getImageUrl(item.imageUrl || item.image || item.bottleImage, "/drinks/sprite.jpg"),
+      bgColor: item.bgColor || vibrantColors[idx % vibrantColors.length],
+      badge: item.badge || "Arctic Sip Signature",
+    }));
   }, [heroData]);
+
+  const safeIndex = index % displayData.length;
+  const current = displayData[safeIndex];
 
   const nextSlide = useCallback(() => {
     setDirection(1);
-    setIndex((prev) => (prev === displayData.length - 1 ? 0 : prev + 1));
-  }, [displayData]);
+    setIndex((prev) => (prev + 1) % displayData.length);
+  }, [displayData.length]);
 
   const prevSlide = useCallback(() => {
     setDirection(-1);
-    setIndex((prev) => (prev === 0 ? displayData.length - 1 : prev - 1));
-  }, [displayData]);
+    setIndex((prev) => (prev - 1 + displayData.length) % displayData.length);
+  }, [displayData.length]);
 
-  const current = displayData[index];
-
-  // Notify parent component when the background accent color changes
   useEffect(() => {
     if (onColorChange && current) {
       onColorChange(current.bgColor);
     }
   }, [current, onColorChange]);
 
-  // Autoplay slider configuration
   useEffect(() => {
-    const timer = setInterval(() => {
-      nextSlide();
-    }, 5000);
+    const timer = setInterval(nextSlide, 5500);
     return () => clearInterval(timer);
-  }, [index, nextSlide]);
+  }, [safeIndex, nextSlide]);
 
   if (!current) return null;
 
   return (
-    <section className="relative min-h-[100dvh] w-full flex items-center justify-center overflow-hidden py-10 md:py-0">
-      {/* Background Large Text with GPU Acceleration */}
+    <section className="relative w-full min-h-[calc(100dvh-96px)] flex flex-col justify-center overflow-hidden py-6 sm:py-10">
+      {/* Watermark Text */}
       <div className="absolute inset-0 flex items-center justify-center z-0 overflow-hidden pointer-events-none">
-        <AnimatePresence mode="popLayout" custom={direction}>
-          <motion.h2
+        <AnimatePresence mode="wait">
+          <motion.span
             key={current.title}
-            initial={{ opacity: 0, scale: 0.8, x: direction > 0 ? 200 : -200 }}
-            animate={{ opacity: 0.05, scale: 1.1, x: 0 }}
-            exit={{ opacity: 0, scale: 1.2, x: direction > 0 ? -200 : 200 }}
-            transition={{ duration: 0.8, ease: [0.4, 0, 0.2, 1] }}
-            style={{ translateZ: 0 }}
-            className="text-[35vw] md:text-[28vw] font-black text-white uppercase leading-none will-change-transform select-none"
+            initial={{ opacity: 0, scale: 0.92 }}
+            animate={{ opacity: 0.045, scale: 1 }}
+            exit={{ opacity: 0, scale: 1.06 }}
+            transition={{ duration: 0.6 }}
+            className="text-[28vw] md:text-[20vw] font-black italic text-white uppercase leading-none select-none whitespace-nowrap"
           >
             {current.title.split(" ")[0]}
-          </motion.h2>
+          </motion.span>
         </AnimatePresence>
       </div>
 
       <motion.div
         drag="x"
         dragConstraints={{ left: 0, right: 0 }}
-        dragElastic={0.2}
+        dragElastic={0.18}
         onDragEnd={(e, { offset, velocity }) => {
           const swipe = swipePower(offset.x, velocity.x);
-          if (swipe < -swipeConfidenceThreshold) {
-            nextSlide();
-          } else if (swipe > swipeConfidenceThreshold) {
-            prevSlide();
-          }
+          if (swipe < -swipeConfidenceThreshold) nextSlide();
+          else if (swipe > swipeConfidenceThreshold) prevSlide();
         }}
-        className="max-w-7xl mx-auto px-6 grid grid-cols-1 lg:grid-cols-2 items-center z-20 pt-16 md:pt-20 w-full relative cursor-grab active:cursor-grabbing selection:bg-transparent"
+        className="w-full max-w-7xl mx-auto px-4 sm:px-8 grid grid-cols-1 lg:grid-cols-2 gap-8 lg:gap-12 items-center relative z-20 cursor-grab active:cursor-grabbing"
       >
-        {/* Left Side Content */}
-        <div className="text-white space-y-4 md:space-y-6 order-2 lg:order-1 relative z-30 flex flex-col items-center lg:items-start text-center lg:text-left mt-8 lg:mt-0 pointer-events-auto">
+        {/* Text Content */}
+        <div className="order-2 lg:order-1 flex flex-col items-center lg:items-start text-center lg:text-left">
           <AnimatePresence mode="wait">
             <motion.div
-              key={current.id || current.title}
-              initial={{ opacity: 0, x: direction > 0 ? 50 : -50 }}
+              key={current.id}
+              initial={{ opacity: 0, x: direction >= 0 ? 35 : -35 }}
               animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: direction > 0 ? -50 : 50 }}
-              transition={{ duration: 0.5, ease: [0.4, 0, 0.2, 1] }}
-              className="flex flex-col items-center lg:items-start will-change-transform"
+              exit={{ opacity: 0, x: direction >= 0 ? -35 : 35 }}
+              transition={{ duration: 0.42, ease: [0.22, 1, 0.36, 1] }}
+              className="flex flex-col items-center lg:items-start"
             >
-              <motion.span
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                className="inline-block px-4 py-1 rounded-full bg-white/10 backdrop-blur-md border border-white/20 text-[8px] md:text-[10px] font-black tracking-[0.3em] uppercase mb-4"
+              <span
+                className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-white/5 backdrop-blur-md border border-white/15 text-[10px] font-black tracking-[0.25em] uppercase mb-4 text-cyan-300"
               >
-                Premium Refreshment
-              </motion.span>
+                <FiZap className="text-xs" /> {current.badge}
+              </span>
 
-              <h1 className="text-5xl md:text-7xl lg:text-[7.5rem] font-black leading-[0.9] uppercase tracking-tighter drop-shadow-xl">
-                {current.title} <br />
-                <span className="text-transparent bg-clip-text bg-gradient-to-r from-white to-white/30 italic text-2xl md:text-4xl lg:text-5xl block mt-2 font-bold tracking-normal">
+              <h1 className="text-4xl sm:text-6xl xl:text-7xl font-black italic uppercase tracking-tighter leading-[0.95] text-white">
+                {current.title}
+                <span
+                  className="block mt-2 text-xl sm:text-3xl xl:text-4xl font-bold not-italic tracking-tight"
+                  style={{ color: current.bgColor }}
+                >
                   {current.subtitle}
                 </span>
               </h1>
 
-              <p className="mt-6 md:mt-8 text-sm md:text-lg max-w-sm md:max-w-md text-white/70 leading-relaxed font-medium">
+              <p className="mt-4 sm:mt-6 text-sm sm:text-base max-w-md text-gray-300/85 leading-relaxed">
                 {current.description}
               </p>
 
-              <div className="flex flex-wrap justify-center lg:justify-start gap-4 md:gap-6 mt-8 md:mt-10">
-                <Button
-                  variant="primary"
-                  className="px-8 md:px-10 py-4 md:py-5 rounded-full bg-white text-black font-black uppercase text-[10px] md:text-xs tracking-widest hover:bg-white/90 transition-all shadow-xl"
-                >
-                  Shop Taste <FiArrowRight className="inline-block ml-2" />
+              <div className="flex flex-wrap items-center justify-center lg:justify-start gap-3 sm:gap-4 mt-7 sm:mt-8">
+                <Button onClick={() => navigate("/flavors")} variant="primary">
+                  Shop Flavors <FiArrowRight />
+                </Button>
+                <Button onClick={() => navigate("/flavors?category=Zero%20Sugar")} variant="secondary">
+                  Zero Sugar
                 </Button>
               </div>
             </motion.div>
           </AnimatePresence>
         </div>
 
-        {/* Right Side Bottle Display */}
-        <div className="order-1 lg:order-2 flex justify-center items-center relative min-h-[350px] md:min-h-[550px] z-40 scale-90 md:scale-100 pointer-events-none">
-          <AnimatePresence mode="wait">
-            <motion.div
-              key={current.bottleImage}
-              initial={{ opacity: 0, x: direction > 0 ? 150 : -150, rotate: direction > 0 ? 15 : -15 }}
-              animate={{ opacity: 1, x: 0, rotate: 0 }}
-              exit={{ opacity: 0, x: direction > 0 ? -150 : 150, rotate: direction > 0 ? -15 : 15 }}
-              transition={{ duration: 0.6, ease: [0.34, 1.56, 0.64, 1] }}
-              className="w-full h-full flex justify-center items-center"
-            >
-              <DrinkBottle bottleImage={current.bottleImage} title={current.title} id={current.id} />
-            </motion.div>
-          </AnimatePresence>
+        {/* Visual Card */}
+        <div className="order-1 lg:order-2 flex justify-center items-center">
+          <DrinkBottle
+            bottleImage={current.bottleImage}
+            title={current.title}
+            id={current.id}
+            accentColor={current.bgColor}
+          />
         </div>
       </motion.div>
 
-      {/* Navigation Controls */}
-      <div className="absolute bottom-6 md:bottom-10 left-0 w-full px-6 lg:px-16 flex items-center justify-center lg:justify-between z-50 pointer-events-none">
-        <div className="hidden lg:flex gap-8 text-white/20 font-black text-[9px] tracking-[0.3em] uppercase pointer-events-auto">
-          {["Instagram", "Twitter", "Facebook"].map((s) => (
-            <a key={s} href="#" className="hover:text-white transition-colors">
-              {s}
-            </a>
-          ))}
+      {/* Responsive Controls (Works on Mobile & Desktop) */}
+      <div className="w-full max-w-7xl mx-auto px-4 sm:px-8 mt-6 lg:mt-10 flex items-center justify-center lg:justify-between relative z-30">
+        <div className="hidden lg:flex items-center gap-6 text-[11px] font-bold uppercase tracking-[0.25em] text-white/40">
+          <span>30-Min Cold Delivery</span>
+          <span className="w-1 h-1 rounded-full bg-cyan-400" />
+          <span>16+ Curated Drinks</span>
         </div>
 
-        <div className="hidden md:flex items-center gap-6 md:gap-10 bg-[#0a0a0a]/80 backdrop-blur-3xl p-1.5 md:p-2 rounded-full border border-white/5 shadow-[0_0_30px_rgba(0,0,0,0.6)] pointer-events-auto">
-          <motion.button
-            whileTap={{ scale: 0.92 }}
+        <div className="flex items-center gap-4 sm:gap-6 bg-[#070d16]/85 backdrop-blur-xl px-3 py-2 rounded-full border border-white/10 shadow-xl">
+          <button
             onClick={prevSlide}
-            className="w-11 h-11 md:w-14 md:h-14 rounded-full bg-[#141414] text-white/60 hover:text-white hover:bg-[#1f1f1f] flex items-center justify-center transition-all focus:outline-none border border-white/5"
+            aria-label="Previous slide"
+            className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-white/5 hover:bg-white/15 border border-white/10 flex items-center justify-center text-white/80 hover:text-white transition-all active:scale-95"
           >
-            <FiChevronLeft className="text-lg md:text-xl" />
-          </motion.button>
+            <FiChevronLeft className="text-lg" />
+          </button>
 
-          <div className="flex gap-2 items-center">
+          <div className="flex items-center gap-2">
             {displayData.map((_, i) => (
-              <motion.div
+              <button
                 key={i}
+                aria-label={`Go to slide ${i + 1}`}
                 onClick={() => {
-                  setDirection(i > index ? 1 : -1);
+                  setDirection(i > safeIndex ? 1 : -1);
                   setIndex(i);
                 }}
-                animate={{
-                  width: i === index ? 24 : 6,
-                  backgroundColor: i === index ? current.bgColor : "rgba(255,255,255,0.15)",
+                className="h-1.5 rounded-full transition-all duration-300"
+                style={{
+                  width: i === safeIndex ? 24 : 7,
+                  backgroundColor: i === safeIndex ? current.bgColor : "rgba(255,255,255,0.22)",
                 }}
-                transition={{ type: "spring", stiffness: 300, damping: 25 }}
-                className="h-1.5 rounded-full cursor-pointer"
               />
             ))}
           </div>
 
-          <motion.button
-            whileTap={{ scale: 0.92 }}
+          <button
             onClick={nextSlide}
-            className="w-11 h-11 md:w-14 md:h-14 rounded-full bg-[#141414] text-white/60 hover:text-white hover:bg-[#1f1f1f] flex items-center justify-center transition-all focus:outline-none border border-white/5"
+            aria-label="Next slide"
+            className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-white/5 hover:bg-white/15 border border-white/10 flex items-center justify-center text-white/80 hover:text-white transition-all active:scale-95"
           >
-            <FiChevronRight className="text-lg md:text-xl" />
-          </motion.button>
+            <FiChevronRight className="text-lg" />
+          </button>
         </div>
 
-        <div className="hidden lg:block text-white/10 font-black text-2xl italic select-none">
-          <span className="text-white/40">0{index + 1}</span> / 0{displayData.length}
+        <div className="hidden lg:block font-black italic text-xl text-white/30">
+          <span className="text-white">0{safeIndex + 1}</span> / 0{displayData.length}
         </div>
       </div>
     </section>

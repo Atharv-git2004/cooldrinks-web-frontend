@@ -1,203 +1,445 @@
 import React, { useState, useEffect } from "react";
-import { motion, AnimatePresence } from "framer-motion";
-import { useNavigate } from "react-router-dom"; // <-- Added for Navigation
-import Navbar from "../components/layout/Navbar";
-import HeroCarousel from "../components/carousel/HeroCarousel";
+import { motion } from "framer-motion";
+import { Link, useNavigate } from "react-router-dom";
 import axios from "axios";
-import { FiShoppingCart } from "react-icons/fi";
+import {
+  FiShoppingCart,
+  FiHeart,
+  FiStar,
+  FiArrowRight,
+  FiTruck,
+  FiShield,
+  FiZap,
+  FiTag,
+  FiCheck,
+} from "react-icons/fi";
+import HeroCarousel from "../components/carousel/HeroCarousel";
+import {
+  flavorsData,
+  categoriesData,
+  testimonialsData,
+  heroSlidesData,
+} from "../data/flavors";
+import { API_BASE_URL, getAuthHeaders, getImageUrl } from "../config/api";
+import {
+  addToLocalCart,
+  getLocalWishlist,
+  toggleLocalWishlist,
+  STORE_EVENT,
+} from "../utils/store";
+import { useToast } from "../context/ToastContext";
 
 const Home = () => {
-  const [activeThemeColor, setActiveThemeColor] = useState("#008B47");
-  const [products, setProducts] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const navigate = useNavigate(); // <-- Initialize navigate
+  const navigate = useNavigate();
+  const { showToast } = useToast();
 
-  // ഹീറോ ഡാറ്റ സ്റ്റോർ ചെയ്യാൻ
-  const [heroData, setHeroData] = useState(null);
+  const [activeThemeColor, setActiveThemeColor] = useState("#06b6d4");
+  const [products, setProducts] = useState(flavorsData);
+  const [heroData, setHeroData] = useState(heroSlidesData);
+  const [loading, setLoading] = useState(false);
+  const [wishlistIds, setWishlistIds] = useState([]);
+  const [selectedCategory, setSelectedCategory] = useState("All");
+  const [newsletterEmail, setNewsletterEmail] = useState("");
+  const [subscribed, setSubscribed] = useState(false);
 
-  // കോംപോണന്റ് ലോഡ് ആകുമ്പോൾ ഹീറോ ഡാറ്റ ഫെച്ച് ചെയ്യുക
   useEffect(() => {
-    const fetchHero = async () => {
-      try {
-        const res = await axios.get("https://cooldrinkbackend.onrender.com/api/home/get");
-        console.log("Hero Data from Backend:", res.data);
+    const syncWish = () => {
+      setWishlistIds(getLocalWishlist().map((i) => String(i.productId || i.id || i._id)));
+    };
+    syncWish();
+    window.addEventListener(STORE_EVENT, syncWish);
+    window.addEventListener("storage", syncWish);
+    return () => {
+      window.removeEventListener(STORE_EVENT, syncWish);
+      window.removeEventListener("storage", syncWish);
+    };
+  }, []);
 
-        if (res.data) {
-          const finalData = Array.isArray(res.data) && res.data.length > 0 ? res.data[0] : res.data;
-          setHeroData(finalData);
+  useEffect(() => {
+    let active = true;
+    const fetchData = async () => {
+      setLoading(true);
+      const [heroRes, prodRes] = await Promise.allSettled([
+        axios.get(`${API_BASE_URL}/api/home/get`, { timeout: 4500 }),
+        axios.get(`${API_BASE_URL}/api/products`, { timeout: 4500 }),
+      ]);
+
+      if (!active) return;
+
+      if (heroRes.status === "fulfilled" && Array.isArray(heroRes.value.data) && heroRes.value.data.length > 0) {
+        setHeroData(heroRes.value.data);
+      }
+
+      if (prodRes.status === "fulfilled") {
+        const remote = Array.isArray(prodRes.value.data) ? prodRes.value.data : prodRes.value.data?.products || [];
+        if (remote.length > 0) {
+          const seen = new Set(remote.map((p) => (p.title || "").toLowerCase()));
+          const merged = [
+            ...remote,
+            ...flavorsData.filter((l) => !seen.has((l.title || "").toLowerCase())),
+          ];
+          setProducts(merged);
         }
-      } catch (err) {
-        console.error("Error fetching hero data", err);
       }
+      setLoading(false);
     };
-    fetchHero();
+
+    fetchData();
+    return () => {
+      active = false;
+    };
   }, []);
 
-  // കോംപോണന്റ് ലോഡ് ആകുമ്പോൾ പ്രോഡക്റ്റുകൾ ഫെച്ച് ചെയ്യുക
-  useEffect(() => {
-    const fetchProducts = async () => {
-      try {
-        const response = await axios.get("https://cooldrinkbackend.onrender.com/api/products");
-        setProducts(Array.isArray(response.data) ? response.data : response.data.products || []);
-      } catch (error) {
-        console.error("Error fetching products:", error);
-      } finally {
-        setLoading(false);
-      }
-    };
-    fetchProducts();
-  }, []);
+  const filteredProducts =
+    selectedCategory === "All"
+      ? products.slice(0, 8)
+      : products.filter((p) => (p.category || "").toLowerCase() === selectedCategory.toLowerCase()).slice(0, 8);
 
-  // കാർഡിൽ ക്ലിക്ക് ചെയ്യുമ്പോൾ പ്രോഡക്റ്റ് ഡീറ്റെയിൽസ് പേജിലേക്ക് പോകാൻ
   const handleProductClick = (product) => {
-    const productId = product._id || product.id;
-    // പ്രോഡക്റ്റ് ഡാറ്റ state വഴി പാസ്സ് ചെയ്യുന്നു, അതിനാൽ വേഗത്തിൽ ലോഡ് ആകും!
-    navigate(`/product/${productId}`, { state: { product } });
+    const id = product._id || product.id;
+    navigate(`/product/${id}`, { state: { product } });
   };
 
-  // Home പേജിൽ നിന്നും നേരിട്ട് Cart-ലേക്ക് ആഡ് ചെയ്യാൻ
-  const handleAddToCart = (e, product) => {
-    e.stopPropagation(); // കാർഡിലെ ക്ലിക്ക് വർക്ക് ആകാതിരിക്കാൻ (details പേജിലേക്ക് പോകാതിരിക്കാൻ)
+  const handleAddToCart = async (e, product) => {
+    e.stopPropagation();
+    addToLocalCart(product, 1);
+    showToast(`${product.title} added to cart`, "success");
 
-    const currentCart = JSON.parse(localStorage.getItem("cart")) || [];
-    const productId = product._id || product.id;
-    const existingItem = currentCart.find((item) => (item._id || item.id) === productId);
-
-    if (existingItem) {
-      existingItem.quantity += 1;
-    } else {
-      currentCart.push({
-        id: productId,
-        _id: productId,
-        title: product.title || "Premium Flavor",
-        price: product.price || 99,
-        quantity: 1,
-        img: product.img || product.bottleImage,
-        bgColor: product.bgColor || "#22c55e",
-      });
+    const token = localStorage.getItem("token");
+    if (token && token !== "undefined" && token !== "null") {
+      try {
+        await axios.post(
+          `${API_BASE_URL}/api/cart`,
+          {
+            productId: product._id || product.id,
+            title: product.title,
+            price: product.price,
+            quantity: 1,
+            img: getImageUrl(product.img || product.bottleImage),
+            bgColor: product.bgColor || "#06b6d4",
+          },
+          { headers: getAuthHeaders(), withCredentials: true }
+        );
+      } catch {
+        // Local cart already saved
+      }
     }
+  };
 
-    localStorage.setItem("cart", JSON.stringify(currentCart));
-    window.dispatchEvent(new Event("storage"));
-    alert(`${product.title || "Product"} added to Cart! 🛒`);
+  const handleWishlist = async (e, product) => {
+    e.stopPropagation();
+    const { added } = toggleLocalWishlist(product);
+    showToast(added ? `${product.title} saved to wishlist` : `Removed from wishlist`, added ? "success" : "info");
+
+    const token = localStorage.getItem("token");
+    if (token && token !== "undefined" && token !== "null") {
+      const id = product._id || product.id;
+      try {
+        if (added) {
+          await axios.post(
+            `${API_BASE_URL}/api/wishlist/add`,
+            {
+              item: {
+                productId: String(id),
+                title: product.title,
+                price: product.price,
+                img: getImageUrl(product.img || product.bottleImage),
+              },
+            },
+            { headers: getAuthHeaders(), withCredentials: true }
+          );
+        } else {
+          await axios.delete(`${API_BASE_URL}/api/wishlist/${id}`, {
+            headers: getAuthHeaders(),
+            withCredentials: true,
+          });
+        }
+      } catch {
+        // Local wishlist already saved
+      }
+    }
+  };
+
+  const handleNewsletter = (e) => {
+    e.preventDefault();
+    if (!newsletterEmail.trim()) return;
+    setSubscribed(true);
+    setNewsletterEmail("");
+    showToast("Subscribed to Arctic Sip drops!", "success");
   };
 
   return (
-    <AnimatePresence mode="wait">
-      <motion.main
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        exit={{ opacity: 0 }}
-        transition={{ duration: 0.5 }}
-        className="relative min-h-[100dvh] w-full bg-[#050505] text-white overflow-x-hidden flex flex-col select-none"
-      >
-        {/* Background Gradient */}
-        <div
-          className="fixed inset-0 pointer-events-none transition-colors duration-1000 ease-out z-0 opacity-20 transform-gpu"
-          style={{
-            background: `radial-gradient(circle at 50% 50%, ${activeThemeColor} 0%, transparent 70%)`,
-          }}
-        />
+    <div className="relative min-h-[100dvh] w-full bg-[#05080d] text-white overflow-x-hidden">
+      {/* Ambient Dynamic Glow */}
+      <div
+        className="fixed inset-0 pointer-events-none transition-colors duration-1000 z-0 opacity-20"
+        style={{
+          background: `radial-gradient(circle at 50% 35%, ${activeThemeColor} 0%, transparent 62%)`,
+        }}
+      />
+      <div className="fixed inset-0 bg-[linear-gradient(to_right,#ffffff05_1px,transparent_1px),linear-gradient(to_bottom,#ffffff05_1px,transparent_1px)] bg-[size:4.5rem_4.5rem] pointer-events-none z-0 opacity-40" />
 
-        {/* Premium Tech Grid Overlay */}
-        <div className="fixed inset-0 bg-[linear-gradient(to_right,#ffffff02_1px,transparent_1px),linear-gradient(to_bottom,#ffffff02_1px,transparent_1px)] bg-[size:5rem_5rem] pointer-events-none z-0" />
+      {/* HERO SECTION */}
+      <div className="w-full pt-[72px] sm:pt-[84px] relative z-10">
+        <HeroCarousel onColorChange={setActiveThemeColor} heroData={heroData} />
+      </div>
 
-        {/* Fixed Header */}
-        <div className="w-full z-50 fixed top-0">
-          <Navbar />
-        </div>
-
-        {/* ഹീറോ സെക്ഷൻ */}
-        <div className="w-full min-h-[100dvh] flex flex-col justify-center items-center px-4 sm:px-8 lg:px-16 xl:px-24 pt-[80px] z-10 relative">
-          <div className="w-full max-w-7xl mx-auto flex items-center justify-center">
-            <HeroCarousel onColorChange={setActiveThemeColor} heroData={heroData} />
-          </div>
-
-          {/* Scroll Indicator */}
-          <motion.div
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.8, duration: 0.6 }}
-            className="absolute bottom-8 w-full flex-col items-center gap-3 pointer-events-none hidden md:flex"
-          >
-            <span className="text-[9px] uppercase tracking-[0.5em] text-white/30 font-black">Scroll to Explore</span>
-            <div className="w-[1px] h-14 bg-white/10 relative overflow-hidden rounded-full transform-gpu">
-              <motion.div
-                animate={{ y: [-56, 56] }}
-                transition={{ duration: 2, repeat: Infinity, ease: "linear" }}
-                className="absolute top-0 left-0 w-full h-1/2 bg-gradient-to-b from-transparent via-white/50 to-transparent will-change-transform"
-              />
+      {/* TRUST STRIP */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-8 py-8 relative z-10">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-5">
+          {[
+            { icon: FiTruck, title: "30-Min Cold Delivery", sub: "Insulated ice-pack transit" },
+            { icon: FiShield, title: "100% Authentic", sub: "Factory-sealed chilled cans" },
+            { icon: FiZap, title: "16+ Iconic Flavors", sub: "Cola, Energy & Zero Sugar" },
+            { icon: FiTag, title: "Save With ARCTIC10", sub: "10% off every chilled order" },
+          ].map(({ icon: Icon, title, sub }) => (
+            <div
+              key={title}
+              className="flex items-center gap-3 p-4 rounded-2xl bg-white/[0.04] border border-white/10 backdrop-blur-xl"
+            >
+              <div className="w-10 h-10 rounded-xl bg-cyan-400/15 border border-cyan-400/25 flex items-center justify-center text-cyan-300 shrink-0">
+                <Icon className="text-lg" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-xs sm:text-sm font-bold text-white truncate">{title}</p>
+                <p className="text-[10px] sm:text-xs text-gray-400 truncate">{sub}</p>
+              </div>
             </div>
-          </motion.div>
+          ))}
         </div>
+      </section>
 
-        {/* Products Section */}
-        <div className="w-full max-w-7xl mx-auto px-4 sm:px-8 lg:px-16 xl:px-24 py-20 z-10 relative">
-          <div className="mb-12 text-center md:text-left">
-            <h2 className="text-4xl md:text-6xl font-black italic uppercase tracking-tighter">
-              Our <span className="text-transparent bg-clip-text bg-gradient-to-r from-green-400 to-emerald-600">Core</span>{" "}
-              Lineup
+      {/* CORE LINEUP */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-8 py-12 sm:py-16 relative z-10">
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-8 sm:mb-10">
+          <div>
+            <span className="text-[10px] font-black uppercase tracking-[0.25em] text-cyan-400">
+              Frosty Curated Picks
+            </span>
+            <h2 className="text-3xl sm:text-5xl font-black italic uppercase tracking-tighter mt-1">
+              Our <span className="text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 to-emerald-400">Signature</span> Lineup
             </h2>
-            <p className="text-gray-500 text-xs font-bold uppercase tracking-[0.2em] mt-2">
-              Discover the latest flavors from Database
-            </p>
           </div>
 
-          {loading ? (
-            <div className="flex flex-col items-center justify-center py-20 gap-4">
-              <div className="w-12 h-12 border-4 border-green-500/20 border-t-green-500 rounded-full animate-spin" />
-              <span className="text-gray-500 italic text-xs tracking-widest uppercase">Loading Inventory...</span>
-            </div>
-          ) : products.length === 0 ? (
-            <div className="text-center py-20 text-gray-500 font-bold uppercase tracking-widest text-sm bg-white/5 rounded-[40px] border border-white/10 backdrop-blur-xl">
-              No Flavors Available Right Now.
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-8">
-              {products.map((product, index) => (
+          <Link
+            to="/flavors"
+            className="inline-flex items-center gap-2 text-xs font-black uppercase tracking-widest text-cyan-400 hover:text-cyan-300 transition-colors w-fit"
+          >
+            View All {products.length} Drinks <FiArrowRight />
+          </Link>
+        </div>
+
+        {/* Category Pills */}
+        <div className="flex items-center gap-2.5 overflow-x-auto no-scrollbar pb-2 mb-8">
+          {categoriesData.map((cat) => {
+            const active = selectedCategory === cat.name;
+            return (
+              <button
+                key={cat.name}
+                onClick={() => setSelectedCategory(cat.name)}
+                className={`px-4 py-2 rounded-full text-xs font-bold uppercase tracking-wider whitespace-nowrap border transition-all ${
+                  active
+                    ? "bg-gradient-to-r from-cyan-400 to-emerald-400 text-black border-transparent shadow-lg shadow-cyan-500/20"
+                    : "bg-white/[0.04] text-gray-300 border-white/10 hover:border-cyan-400/40"
+                }`}
+              >
+                {cat.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {loading && products.length === 0 ? (
+          <div className="py-20 text-center text-gray-400 text-sm">Loading Arctic Sip drinks...</div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 sm:gap-6">
+            {filteredProducts.map((product, index) => {
+              const id = String(product._id || product.id);
+              const isWishlisted = wishlistIds.includes(id);
+              const discount =
+                product.originalPrice && product.originalPrice > product.price
+                  ? Math.round(((product.originalPrice - product.price) / product.originalPrice) * 100)
+                  : 0;
+
+              return (
                 <motion.div
-                  key={product._id || index}
-                  onClick={() => handleProductClick(product)} // <-- Added Click Handler
-                  initial={{ opacity: 0, y: 20 }}
+                  key={id}
+                  onClick={() => handleProductClick(product)}
+                  initial={{ opacity: 0, y: 18 }}
                   whileInView={{ opacity: 1, y: 0 }}
-                  viewport={{ once: true, margin: "-50px" }}
-                  transition={{ duration: 0.5, delay: index * 0.1 }}
-                  className="bg-white/5 border border-white/10 rounded-[30px] p-6 backdrop-blur-xl hover:bg-white/10 hover:border-green-500/30 transition-all group flex flex-col cursor-pointer" // <-- Added cursor-pointer
+                  viewport={{ once: true, margin: "-40px" }}
+                  transition={{ duration: 0.35, delay: Math.min(index * 0.05, 0.25) }}
+                  className="group relative bg-[#0b111b]/85 border border-white/10 rounded-3xl p-4 sm:p-5 hover:border-cyan-400/40 transition-all cursor-pointer flex flex-col backdrop-blur-xl"
                 >
-                  <div className="h-56 w-full bg-black/40 rounded-2xl flex items-center justify-center p-4 mb-6 relative overflow-hidden">
-                    {product.img ? (
-                      <img
-                        src={product.img}
-                        alt={product.title}
-                        className="h-full object-contain transform group-hover:scale-110 group-hover:rotate-3 transition-transform duration-500 drop-shadow-[0_10px_20px_rgba(34,197,94,0.15)]"
-                      />
-                    ) : (
-                      <span className="text-gray-600 text-[10px] uppercase font-black tracking-widest">
-                        No Image Provided
+                  {/* Badges & Wishlist */}
+                  <div className="flex items-center justify-between absolute top-4 left-4 right-4 z-20 pointer-events-none">
+                    {discount > 0 ? (
+                      <span className="px-2.5 py-1 rounded-full bg-cyan-400 text-black text-[10px] font-black uppercase tracking-wider shadow">
+                        -{discount}%
                       </span>
+                    ) : product.badge ? (
+                      <span className="px-2.5 py-1 rounded-full bg-black/60 border border-white/15 text-cyan-300 text-[9px] font-bold uppercase tracking-wider">
+                        {product.badge}
+                      </span>
+                    ) : (
+                      <span />
                     )}
+
+                    <button
+                      onClick={(e) => handleWishlist(e, product)}
+                      aria-label="Toggle wishlist"
+                      className={`pointer-events-auto p-2 rounded-full border backdrop-blur-md transition-all ${
+                        isWishlisted
+                          ? "bg-pink-500/20 border-pink-400/50 text-pink-400"
+                          : "bg-black/50 border-white/15 text-white/60 hover:text-pink-400"
+                      }`}
+                    >
+                      <FiHeart className={isWishlisted ? "fill-current" : ""} />
+                    </button>
                   </div>
-                  <div className="flex-grow flex flex-col justify-between">
+
+                  {/* Image */}
+                  <div className="h-44 sm:h-48 w-full rounded-2xl bg-black/40 overflow-hidden mb-4 relative flex items-center justify-center">
+                    <div
+                      className="w-28 h-28 rounded-full blur-[45px] opacity-35 absolute pointer-events-none"
+                      style={{ backgroundColor: product.bgColor || "#06b6d4" }}
+                    />
+                    <img
+                      src={getImageUrl(product.img || product.bottleImage)}
+                      alt={product.title}
+                      onError={(e) => {
+                        e.currentTarget.onerror = null;
+                        e.currentTarget.src = "/drinks/sprite.jpg";
+                      }}
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500 relative z-10"
+                    />
+                  </div>
+
+                  {/* Info */}
+                  <div className="flex items-center justify-between text-[10px] uppercase tracking-wider font-bold text-gray-400 mb-1.5">
+                    <span>{product.category || "Chilled"} • {product.volume || "330 ml"}</span>
+                    <span className="inline-flex items-center gap-1 text-amber-400">
+                      <FiStar className="fill-current" /> {product.rating || 4.8}
+                    </span>
+                  </div>
+
+                  <h3 className="text-lg font-black uppercase italic tracking-tight text-white group-hover:text-cyan-300 transition-colors line-clamp-1">
+                    {product.title}
+                  </h3>
+                  <p className="text-xs text-gray-400 line-clamp-1 mt-0.5 mb-4">
+                    {product.subtitle || product.tagline || "Ice-cold refreshment"}
+                  </p>
+
+                  <div className="mt-auto flex items-center justify-between gap-3">
                     <div>
-                      <h3 className="text-2xl font-black italic uppercase tracking-tight text-white mb-2 line-clamp-2">
-                        {product.title}
-                      </h3>
-                      <p className="text-green-500 font-mono font-bold text-xl mb-6">₹{product.price}</p>
+                      <span className="text-xl font-black text-white">₹{product.price}</span>
+                      {product.originalPrice && product.originalPrice > product.price && (
+                        <span className="text-xs text-gray-500 line-through ml-2">₹{product.originalPrice}</span>
+                      )}
                     </div>
                     <button
-                      onClick={(e) => handleAddToCart(e, product)} // <-- Working Add to Cart Button
-                      className="w-full py-4 rounded-xl bg-white/5 border border-white/10 text-xs font-bold uppercase tracking-widest flex items-center justify-center gap-2 hover:bg-green-500 hover:text-black hover:border-green-500 transition-all active:scale-95"
+                      onClick={(e) => handleAddToCart(e, product)}
+                      className="px-4 py-2.5 rounded-xl bg-white/10 hover:bg-gradient-to-r hover:from-cyan-400 hover:to-emerald-400 hover:text-black border border-white/10 hover:border-transparent text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1.5 transition-all active:scale-95"
                     >
-                      <FiShoppingCart className="text-lg" /> Add To Cart
+                      <FiShoppingCart /> Add
                     </button>
                   </div>
                 </motion.div>
-              ))}
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* PROMO BANNER */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-8 py-8 relative z-10">
+        <div className="relative overflow-hidden rounded-[2rem] bg-gradient-to-r from-[#07212e] via-[#071a24] to-[#08241d] border border-cyan-500/25 p-7 sm:p-12 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-6">
+          <div className="space-y-3 max-w-xl">
+            <span className="inline-block px-3 py-1 rounded-full bg-cyan-400/15 border border-cyan-400/30 text-cyan-300 text-[10px] font-black uppercase tracking-[0.2em]">
+              Limited Weekend Deal
+            </span>
+            <h3 className="text-3xl sm:text-5xl font-black italic uppercase tracking-tighter">
+              Chill More, <span className="text-cyan-400">Pay Less</span>
+            </h3>
+            <p className="text-sm sm:text-base text-gray-300">
+              Apply code <span className="font-mono font-black text-white bg-white/10 px-2 py-0.5 rounded">ARCTIC10</span> for
+              10% off or <span className="font-mono font-black text-white bg-white/10 px-2 py-0.5 rounded">FIRST50</span> on orders above ₹250.
+            </p>
+          </div>
+          <Link
+            to="/flavors"
+            className="px-8 py-4 rounded-full bg-gradient-to-r from-cyan-400 to-emerald-400 text-black font-black uppercase text-xs tracking-widest hover:brightness-110 transition-all inline-flex items-center gap-2 shrink-0 shadow-xl shadow-cyan-500/20"
+          >
+            Build Your Pack <FiArrowRight />
+          </Link>
+        </div>
+      </section>
+
+      {/* TESTIMONIALS */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-8 py-14 relative z-10">
+        <div className="text-center mb-10">
+          <span className="text-[10px] font-black uppercase tracking-[0.25em] text-cyan-400">Community Love</span>
+          <h2 className="text-3xl sm:text-5xl font-black italic uppercase tracking-tighter mt-1">
+            Chilled & <span className="text-cyan-400">Approved</span>
+          </h2>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+          {testimonialsData.map((t) => (
+            <div
+              key={t.id}
+              className="p-6 rounded-3xl bg-white/[0.04] border border-white/10 backdrop-blur-xl flex flex-col justify-between gap-4"
+            >
+              <div className="flex items-center gap-1 text-amber-400">
+                {Array.from({ length: t.rating }).map((_, idx) => (
+                  <FiStar key={idx} className="fill-current text-sm" />
+                ))}
+              </div>
+              <p className="text-sm text-gray-300 leading-relaxed">“{t.quote}”</p>
+              <div>
+                <p className="text-sm font-black text-white">{t.name}</p>
+                <p className="text-[11px] text-cyan-400 font-semibold">{t.role}</p>
+              </div>
             </div>
+          ))}
+        </div>
+      </section>
+
+      {/* NEWSLETTER */}
+      <section className="max-w-4xl mx-auto px-4 sm:px-8 pb-20 pt-4 relative z-10">
+        <div className="rounded-3xl bg-[#0a121d] border border-white/10 p-7 sm:p-10 text-center">
+          <h3 className="text-2xl sm:text-3xl font-black italic uppercase tracking-tight">
+            Get Fresh <span className="text-cyan-400">Arctic Drops</span>
+          </h3>
+          <p className="text-sm text-gray-400 mt-2 mb-6 max-w-md mx-auto">
+            New limited-edition sodas, combo offers, and flash chill sales sent straight to your inbox.
+          </p>
+
+          {subscribed ? (
+            <div className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 text-xs font-bold uppercase tracking-wider">
+              <FiCheck /> You’re on the list! Stay frosty.
+            </div>
+          ) : (
+            <form onSubmit={handleNewsletter} className="flex flex-col sm:flex-row gap-3 max-w-md mx-auto">
+              <input
+                type="email"
+                required
+                value={newsletterEmail}
+                onChange={(e) => setNewsletterEmail(e.target.value)}
+                placeholder="Enter your email"
+                className="flex-1 px-5 py-3.5 rounded-full bg-black/50 border border-white/15 focus:border-cyan-400 outline-none text-sm text-white placeholder:text-gray-500"
+              />
+              <button
+                type="submit"
+                className="px-7 py-3.5 rounded-full bg-gradient-to-r from-cyan-400 to-emerald-400 text-black font-black text-xs uppercase tracking-widest hover:brightness-110 transition-all"
+              >
+                Join
+              </button>
+            </form>
           )}
         </div>
-      </motion.main>
-    </AnimatePresence>
+      </section>
+    </div>
   );
 };
 

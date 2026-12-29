@@ -1,83 +1,118 @@
-import React, { useState, useEffect } from "react";
-import { motion } from "framer-motion";
+import React, { useState, useEffect, useCallback } from "react";
+import { motion, AnimatePresence } from "framer-motion";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { FiSearch, FiShoppingCart, FiHeart, FiLogOut, FiUser, FiPackage } from "react-icons/fi";
-import { useAuth } from "../../context/AuthContext";
+import { FiSearch, FiShoppingCart, FiHeart, FiLogOut, FiUser, FiPackage, FiX } from "react-icons/fi";
 import axios from "axios";
+import { useAuth } from "../../context/AuthContext";
+import { API_BASE_URL, getAuthHeaders } from "../../config/api";
+import { getLocalCart, getLocalWishlist, STORE_EVENT } from "../../utils/store";
+
+export const ArcticLogo = ({ compact = false }) => (
+  <div className="flex items-center gap-2.5 select-none">
+    <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-gradient-to-br from-cyan-400 to-emerald-500 p-[1.5px] shadow-[0_0_20px_rgba(6,182,212,0.35)] shrink-0">
+      <div className="w-full h-full rounded-[10px] bg-[#05080d] flex items-center justify-center">
+        <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none">
+          <path
+            d="M12 2.5C12 2.5 5.5 10.2 5.5 15.2C5.5 18.95 8.41 22 12 22C15.59 22 18.5 18.95 18.5 15.2C18.5 10.2 12 2.5 12 2.5Z"
+            fill="url(#navIceGrad)"
+          />
+          <path
+            d="M9 15.2C9 17 10.3 18.5 12 18.8"
+            stroke="#FFFFFF"
+            strokeWidth="1.6"
+            strokeLinecap="round"
+            strokeOpacity="0.85"
+          />
+          <defs>
+            <linearGradient id="navIceGrad" x1="5.5" y1="2.5" x2="18.5" y2="22" gradientUnits="userSpaceOnUse">
+              <stop stopColor="#22D3EE" />
+              <stop offset="1" stopColor="#10B981" />
+            </linearGradient>
+          </defs>
+        </svg>
+      </div>
+    </div>
+    {!compact && (
+      <span className="text-white font-black text-lg sm:text-xl tracking-tight italic uppercase leading-none">
+        Arctic <span className="text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 to-emerald-400">Sip</span>
+      </span>
+    )}
+  </div>
+);
 
 const Navbar = () => {
   const location = useLocation();
   const navigate = useNavigate();
   const { user, logout } = useAuth();
 
-  // ഡൈനാമിക് ആയി കൗണ്ടുകൾ സൂക്ഷിക്കാൻ സ്റ്റേറ്റുകൾ സെറ്റ് ചെയ്യുന്നു
   const [cartCount, setCartCount] = useState(0);
   const [wishlistCount, setWishlistCount] = useState(0);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [scrolled, setScrolled] = useState(false);
 
-  // ബാക്കെൻഡിൽ നിന്നും കാർട്ട്/വിഷ്‌ലിസ്റ്റ് കൗണ്ട് എടുക്കാനുള്ള ഫംഗ്ഷൻ
-  const fetchCounts = async () => {
-    // യൂസർ ലോഗിൻ ചെയ്തിട്ടില്ലെങ്കിൽ കൗണ്ട് 0 ആക്കുക
-    if (!user) {
-      setCartCount(0);
-      setWishlistCount(0);
-      return;
-    }
+  const syncCounts = useCallback(async () => {
+    const localCart = getLocalCart();
+    const localWishlist = getLocalWishlist();
+    const localCartTotal = localCart.reduce((sum, item) => sum + (Number(item.quantity) || 1), 0);
 
-    // ലോക്കൽ സ്റ്റോറേജിൽ നിന്നും ടോക്കൺ എടുക്കുന്നു
+    setCartCount(localCartTotal);
+    setWishlistCount(localWishlist.length);
+
     const token = localStorage.getItem("token");
-
-    if (!token) {
-      setCartCount(0);
-      setWishlistCount(0);
-      return;
-    }
+    if (!user || !token || token === "undefined" || token === "null") return;
 
     try {
-      // ബാക്കെൻഡിലേക്ക് ടോക്കൺ അയക്കാൻ config സെറ്റ് ചെയ്യുന്നു
-      const config = {
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
-        withCredentials: true,
-      };
-
-      // 🟢 API URL പൂർണ്ണമായി നൽകുന്നു (CORS/404 എററുകൾ ഒഴിവാക്കാൻ)
-      const [cartRes, wishlistRes] = await Promise.all([
-        axios.get("https://cooldrinkbackend.onrender.com/api/cart", config),
-        axios.get("https://cooldrinkbackend.onrender.com/api/wishlist", config),
+      const config = { headers: getAuthHeaders(), withCredentials: true, timeout: 4000 };
+      const [cartRes, wishlistRes] = await Promise.allSettled([
+        axios.get(`${API_BASE_URL}/api/cart`, config),
+        axios.get(`${API_BASE_URL}/api/wishlist`, config),
       ]);
 
-      // 🟢 ഡാറ്റ ഒബ്ജക്റ്റ് ആണെങ്കിലും അറേ ആണെങ്കിലും സുരക്ഷിതമായി നീളം (length) എടുക്കുന്നു
-      const cartData = cartRes.data?.items || cartRes.data || [];
-      const wishlistData = wishlistRes.data?.items || wishlistRes.data || [];
-
-      setCartCount(cartData.length || 0);
-      setWishlistCount(wishlistData.length || 0);
-    } catch (error) {
-      // ടോക്കൺ എക്സ്പയർ ആവുകയോ മറ്റോ ചെയ്താൽ കൗണ്ട് സീറോ ആക്കുന്നു
-      if (error.response && error.response.status === 401) {
-        setCartCount(0);
-        setWishlistCount(0);
-      } else {
-        console.error("Error fetching counts:", error);
+      if (cartRes.status === "fulfilled") {
+        const items = cartRes.value.data?.items || cartRes.value.data || [];
+        if (Array.isArray(items) && items.length > 0) {
+          setCartCount(items.reduce((sum, item) => sum + (Number(item.quantity) || 1), 0));
+        }
       }
+      if (wishlistRes.status === "fulfilled") {
+        const items = wishlistRes.value.data?.items || wishlistRes.value.data || [];
+        if (Array.isArray(items) && items.length > 0) {
+          setWishlistCount(items.length);
+        }
+      }
+    } catch {
+      // Keep local counts silently
     }
+  }, [user]);
+
+  useEffect(() => {
+    syncCounts();
+    window.addEventListener(STORE_EVENT, syncCounts);
+    window.addEventListener("storage", syncCounts);
+    return () => {
+      window.removeEventListener(STORE_EVENT, syncCounts);
+      window.removeEventListener("storage", syncCounts);
+    };
+  }, [location.pathname, syncCounts]);
+
+  useEffect(() => {
+    const handleScroll = () => setScrolled(window.scrollY > 24);
+    window.addEventListener("scroll", handleScroll, { passive: true });
+    return () => window.removeEventListener("scroll", handleScroll);
+  }, []);
+
+  const handleSearchSubmit = (e) => {
+    e.preventDefault();
+    const q = searchQuery.trim();
+    setSearchOpen(false);
+    navigate(q ? `/flavors?search=${encodeURIComponent(q)}` : "/flavors");
   };
 
-  // ഓരോ തവണ പേജ് മാറുമ്പോഴും അല്ലെങ്കിൽ യൂസർ ലോഗിൻ/ലോഗൗട്ട് ചെയ്യുമ്പോഴും കൗണ്ട് പുതുക്കുന്നു
-  useEffect(() => {
-    fetchCounts();
-  }, [location.pathname, user]);
-
-  const handleLogout = () => {
-    logout();
-    // ലോഗൗട്ട് ചെയ്യുമ്പോൾ ലോക്കൽ സ്റ്റോറേജിലെ ടോക്കൺ ക്ലിയർ ചെയ്യുക
-    localStorage.removeItem("token");
-    localStorage.removeItem("user");
-
-    // ലോഗൗട്ട് ചെയ്യുമ്പോൾ കൗണ്ടുകൾ ക്ലിയർ ചെയ്യുന്നു
-    setCartCount(0);
-    setWishlistCount(0);
+  const handleLogout = async () => {
+    await logout();
+    setCartCount(getLocalCart().reduce((s, i) => s + (Number(i.quantity) || 1), 0));
+    setWishlistCount(getLocalWishlist().length);
     navigate("/login");
   };
 
@@ -89,150 +124,144 @@ const Navbar = () => {
   ];
 
   return (
-    <nav className="fixed top-0 left-0 w-full z-[100] px-4 py-6 lg:px-12 pointer-events-none">
-      <div className="max-w-7xl mx-auto flex items-center justify-between bg-black/20 backdrop-blur-xl border border-white/10 px-6 py-3 rounded-full shadow-2xl pointer-events-auto">
-        {/* Logo Section */}
-        <Link to="/">
-          <motion.div
-            initial={{ opacity: 0, x: -20 }}
-            animate={{ opacity: 1, x: 0 }}
-            className="flex items-center gap-2 cursor-pointer"
-          >
-            <div className="w-10 h-10 bg-gradient-to-tr from-green-400 to-green-700 rounded-full flex items-center justify-center shadow-[0_0_20px_rgba(34,197,94,0.4)]">
-              <span className="text-white font-black text-xl italic underline decoration-yellow-400 decoration-2">S</span>
-            </div>
-            <h1 className="text-white font-black text-2xl tracking-tighter italic uppercase">
-              Spri<span className="text-green-400">te</span>
-            </h1>
-          </motion.div>
+    <header className="fixed top-0 left-0 w-full z-[100] px-3 sm:px-6 lg:px-10 pt-3 sm:pt-4 pointer-events-none">
+      <div
+        className={`max-w-7xl mx-auto flex items-center justify-between px-4 sm:px-6 py-2.5 sm:py-3 rounded-2xl sm:rounded-full border transition-all duration-300 pointer-events-auto ${
+          scrolled
+            ? "bg-[#060b12]/90 backdrop-blur-2xl border-cyan-500/20 shadow-[0_12px_40px_rgba(0,0,0,0.65)]"
+            : "bg-[#060b12]/55 backdrop-blur-xl border-white/10 shadow-2xl"
+        }`}
+      >
+        <Link to="/" className="shrink-0" aria-label="Arctic Sip Home">
+          <ArcticLogo />
         </Link>
 
-        {/* Desktop Menu */}
-        <div className="hidden md:flex items-center gap-10 text-white/80 font-bold text-sm tracking-widest uppercase">
-          {navLinks.map((item) => (
-            <Link
-              key={item.name}
-              to={item.path}
-              className={`hover:text-green-400 transition-all duration-300 relative group ${
-                location.pathname === item.path ? "text-green-400" : ""
-              }`}
-            >
-              {item.name}
-              <span
-                className={`absolute -bottom-1 left-0 h-0.5 bg-green-400 transition-all duration-300 ${
-                  location.pathname === item.path ? "w-full" : "w-0 group-hover:w-full"
-                }`}
-              ></span>
-            </Link>
-          ))}
-
-          {/* Admin Dashboard Link */}
-          {user?.role === "admin" && (
+        {/* Desktop Nav Links */}
+        <nav className="hidden lg:flex items-center gap-8 text-white/75 font-bold text-xs tracking-[0.2em] uppercase">
+          {navLinks.map((item) => {
+            const active = location.pathname === item.path;
+            return (
+              <Link
+                key={item.name}
+                to={item.path}
+                className={`relative py-1 transition-colors hover:text-cyan-400 ${active ? "text-cyan-400" : ""}`}
+              >
+                {item.name}
+                {active && (
+                  <motion.span
+                    layoutId="navUnderline"
+                    className="absolute left-0 right-0 -bottom-0.5 h-0.5 bg-gradient-to-r from-cyan-400 to-emerald-400 rounded-full"
+                  />
+                )}
+              </Link>
+            );
+          })}
+          {user?.role?.toLowerCase() === "admin" && (
             <Link
               to="/admin"
-              className="text-yellow-400 hover:text-yellow-300 transition-colors font-black tracking-widest text-sm uppercase"
+              className="px-3 py-1 rounded-full bg-amber-400/15 text-amber-300 border border-amber-400/30 hover:bg-amber-400 hover:text-black transition-all text-[10px] font-black tracking-widest"
             >
               Admin
             </Link>
           )}
-        </div>
+        </nav>
 
-        {/* Icons & Auth Section */}
-        <div className="flex items-center gap-2 sm:gap-4">
-          <button className="text-white/70 hover:text-green-400 transition-colors text-xl p-2 hidden md:block">
-            <FiSearch />
+        {/* Right Controls */}
+        <div className="flex items-center gap-1.5 sm:gap-2.5">
+          <button
+            onClick={() => setSearchOpen((prev) => !prev)}
+            className="p-2 rounded-full text-white/75 hover:text-cyan-400 hover:bg-white/5 transition-all"
+            title="Search drinks"
+            aria-label="Search drinks"
+          >
+            {searchOpen ? <FiX className="text-lg" /> : <FiSearch className="text-lg" />}
           </button>
 
-          {/* Orders Link */}
           <Link
             to="/orders"
-            className="relative p-2 text-white/70 hover:text-blue-400 transition-all duration-300 group hidden md:block"
+            className={`hidden md:flex p-2 rounded-full transition-all hover:bg-white/5 ${
+              location.pathname === "/orders" ? "text-cyan-400" : "text-white/75 hover:text-cyan-400"
+            }`}
             title="My Orders"
+            aria-label="My Orders"
           >
-            <FiPackage
-              className={`text-xl group-hover:scale-110 transition-transform ${location.pathname === "/orders" ? "text-blue-400" : ""}`}
-            />
+            <FiPackage className="text-lg" />
           </Link>
 
-          {/* Wishlist Link */}
           <Link
             to="/wishlist"
-            className="relative p-2 text-white/70 hover:text-pink-500 transition-all duration-300 group hidden md:block"
+            className={`hidden md:flex relative p-2 rounded-full transition-all hover:bg-white/5 ${
+              location.pathname === "/wishlist" ? "text-pink-400" : "text-white/75 hover:text-pink-400"
+            }`}
             title="Wishlist"
+            aria-label="Wishlist"
           >
-            <FiHeart
-              className={`text-xl group-hover:scale-110 transition-transform ${location.pathname === "/wishlist" ? "text-pink-500" : ""}`}
-            />
+            <FiHeart className="text-lg" />
             {wishlistCount > 0 && (
-              <span className="absolute top-0 right-0 bg-pink-500 text-[10px] text-white font-black w-4 h-4 rounded-full flex items-center justify-center shadow-lg animate-pulse">
+              <span className="absolute -top-0.5 -right-0.5 bg-pink-500 text-[9px] text-white font-black min-w-[16px] h-4 px-1 rounded-full flex items-center justify-center shadow">
                 {wishlistCount}
               </span>
             )}
           </Link>
 
-          {/* Cart Link */}
           <Link
             to="/cart"
-            className="relative p-2 text-white/70 hover:text-green-400 transition-all duration-300 group"
+            className={`relative p-2 rounded-full transition-all hover:bg-white/5 ${
+              location.pathname === "/cart" ? "text-cyan-400" : "text-white/75 hover:text-cyan-400"
+            }`}
             title="Cart"
+            aria-label="Cart"
           >
-            <FiShoppingCart
-              className={`text-xl group-hover:scale-110 transition-transform ${location.pathname === "/cart" ? "text-green-400" : ""}`}
-            />
+            <FiShoppingCart className="text-lg" />
             {cartCount > 0 && (
-              <span className="absolute top-0 right-0 bg-yellow-400 text-[10px] text-black font-black w-4 h-4 rounded-full flex items-center justify-center shadow-lg">
+              <span className="absolute -top-0.5 -right-0.5 bg-cyan-400 text-[9px] text-black font-black min-w-[16px] h-4 px-1 rounded-full flex items-center justify-center shadow">
                 {cartCount}
               </span>
             )}
           </Link>
 
-          {/* --- LOGIN / LOGOUT LOGIC --- */}
-          <div className="flex items-center gap-3 border-l border-white/10 pl-4 ml-2">
+          <div className="hidden sm:flex items-center gap-2 border-l border-white/10 pl-3 ml-1">
             {user ? (
-              <div className="flex items-center gap-4">
-                {/* User Profile Section with Image */}
-                <div className="flex items-center gap-2">
-                  <div className="hidden lg:flex flex-col items-end mr-2">
-                    <span className="text-[10px] text-green-400 font-bold uppercase tracking-tighter">Welcome</span>
-                    <span className="text-xs text-white font-black truncate max-w-[80px]">
-                      {user.username || user.name || "User"}
-                    </span>
-                  </div>
-
-                  <div className="w-8 h-8 rounded-full overflow-hidden border-2 border-green-400 bg-gray-800 flex items-center justify-center cursor-pointer">
-                    {user.image || user.avatar || user.profilePicture || user.photoURL ? (
+              <>
+                <Link
+                  to="/profile"
+                  className="flex items-center gap-2 pr-1 group"
+                  title="Profile"
+                >
+                  <div className="w-8 h-8 rounded-full overflow-hidden border border-cyan-400/60 bg-slate-800 flex items-center justify-center shrink-0">
+                    {user.image || user.avatar || user.photoURL ? (
                       <img
-                        src={user.image || user.avatar || user.profilePicture || user.photoURL}
-                        alt="Profile"
-                        referrerPolicy="no-referrer" /* 🟢 CRITICAL FIX: ഗൂഗിൾ ഇമേജുകൾ ബ്ലോക്ക് ആവാതിരിക്കാൻ */
+                        src={user.image || user.avatar || user.photoURL}
+                        alt={user.username || "User"}
+                        referrerPolicy="no-referrer"
                         className="w-full h-full object-cover"
                         onError={(e) => {
-                          e.target.onerror = null;
-                          e.target.src = "https://cdn-icons-png.flaticon.com/512/149/149071.png";
+                          e.currentTarget.style.display = "none";
                         }}
                       />
                     ) : (
-                      // ഇമേജ് ഇല്ലെങ്കിൽ പേരിൻ്റെ ആദ്യത്തെ അക്ഷരം കാണിക്കാം
-                      <span className="text-white font-bold text-sm uppercase">
-                        {(user.name || user.username || "U").charAt(0)}
+                      <span className="text-cyan-300 font-black text-xs uppercase">
+                        {(user.username || user.name || "U").charAt(0)}
                       </span>
                     )}
                   </div>
-                </div>
-
-                {/* Logout Button */}
+                  <span className="hidden xl:block text-xs font-bold text-white/90 group-hover:text-cyan-400 transition-colors max-w-[90px] truncate">
+                    {user.username || user.name || "Member"}
+                  </span>
+                </Link>
                 <button
                   onClick={handleLogout}
-                  className="p-2 bg-red-500/10 text-red-500 rounded-full hover:bg-red-500 hover:text-white transition-all duration-300 group"
+                  className="p-2 bg-red-500/10 text-red-400 rounded-full hover:bg-red-500 hover:text-white transition-all"
                   title="Logout"
+                  aria-label="Logout"
                 >
-                  <FiLogOut className="text-lg group-hover:scale-110 transition-transform" />
+                  <FiLogOut className="text-base" />
                 </button>
-              </div>
+              </>
             ) : (
               <Link
                 to="/login"
-                className="flex items-center gap-2 bg-green-500 text-black font-black text-[10px] uppercase px-5 py-2.5 rounded-full hover:bg-green-400 transition-all duration-300 shadow-lg shadow-green-500/20"
+                className="flex items-center gap-1.5 bg-gradient-to-r from-cyan-400 to-emerald-400 text-black font-black text-[10px] uppercase tracking-wider px-4 py-2 rounded-full hover:brightness-110 transition-all shadow-lg shadow-cyan-500/20"
               >
                 <FiUser className="text-sm" /> Login
               </Link>
@@ -240,7 +269,39 @@ const Navbar = () => {
           </div>
         </div>
       </div>
-    </nav>
+
+      {/* Expandable Search Bar */}
+      <AnimatePresence>
+        {searchOpen && (
+          <motion.form
+            onSubmit={handleSearchSubmit}
+            initial={{ opacity: 0, y: -12 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -10 }}
+            transition={{ duration: 0.2 }}
+            className="max-w-xl mx-auto mt-3 pointer-events-auto"
+          >
+            <div className="flex items-center gap-2 bg-[#060b12]/95 backdrop-blur-2xl border border-cyan-500/30 rounded-2xl px-4 py-2.5 shadow-2xl">
+              <FiSearch className="text-cyan-400 shrink-0 text-lg" />
+              <input
+                autoFocus
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search Sprite, Monster, Zero Sugar, Cola..."
+                className="flex-1 bg-transparent outline-none text-sm text-white placeholder:text-white/35"
+              />
+              <button
+                type="submit"
+                className="px-4 py-1.5 rounded-xl bg-cyan-400 text-black font-black text-[10px] uppercase tracking-wider hover:bg-cyan-300 transition-colors"
+              >
+                Search
+              </button>
+            </div>
+          </motion.form>
+        )}
+      </AnimatePresence>
+    </header>
   );
 };
 

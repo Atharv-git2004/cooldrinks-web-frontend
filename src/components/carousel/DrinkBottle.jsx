@@ -1,104 +1,55 @@
 import React from "react";
 import { motion, AnimatePresence } from "framer-motion";
+import { getImageUrl } from "../../config/api";
 
-const DrinkBottle = ({ bottleImage, title, id }) => {
-  // 🟢 ഇമേജ് URL കൃത്യമായി സെറ്റ് ചെയ്യാനുള്ള ഫംഗ്ഷൻ (ഡബിൾ URL ആകാതിരിക്കാനും സ്പേസ് ഒഴിവാക്കാനും)
-  const getFormattedImageUrl = (imagePath) => {
-    if (!imagePath) return "";
-
-    // 1. ഓൾറെഡി ഫുൾ URL ആണെങ്കിൽ അത് തന്നെ ഉപയോഗിക്കുക
-    if (imagePath.startsWith("http")) {
-      return imagePath;
-    }
-
-    // 2. ഫയലിന്റെ പേര് മാത്രമാണെങ്കിൽ അത് എൻകോഡ് ചെയ്ത് ബാക്കെൻഡ് URL ആക്കുക
-    const cleanPath = imagePath.replace(/\\/g, "/");
-    const fileName = cleanPath.split("/").pop();
-    const encodedFileName = encodeURIComponent(fileName);
-
-    return `http://localhost:5000/uploads/${encodedFileName}`;
-  };
-
-  const backendImageUrl = getFormattedImageUrl(bottleImage);
-  const localImageUrl = `/drinks/${bottleImage}`;
+const DrinkBottle = ({ bottleImage, title, id, accentColor = "#22d3ee" }) => {
+  const imageSrc = getImageUrl(bottleImage, "/drinks/sprite.jpg");
 
   return (
-    <div className="relative flex justify-center items-center w-full h-[500px] md:h-[650px] overflow-visible perspective-[1000px]">
-      {/* 1. Background Glow with Optimization */}
+    <div className="relative flex justify-center items-center w-full h-[290px] sm:h-[380px] lg:h-[470px] overflow-visible">
+      {/* Glow orb */}
       <motion.div
         key={`glow-${id}`}
-        initial={{ opacity: 0, scale: 0 }}
-        animate={{
-          opacity: [0.2, 0.5, 0.2],
-          scale: [1, 1.2, 1],
-        }}
-        transition={{
-          duration: 4,
-          repeat: Infinity,
-          ease: "easeInOut",
-        }}
-        style={{ translateZ: 0 }}
-        className="absolute w-72 h-72 md:w-[450px] md:h-[450px] bg-white/20 blur-[100px] rounded-full z-0 will-change-[opacity,transform]"
+        animate={{ opacity: [0.22, 0.48, 0.22], scale: [0.95, 1.15, 0.95] }}
+        transition={{ duration: 4.5, repeat: Infinity, ease: "easeInOut" }}
+        style={{ backgroundColor: accentColor }}
+        className="absolute w-52 h-52 sm:w-72 sm:h-72 lg:w-96 lg:h-96 blur-[90px] rounded-full z-0"
       />
 
+      {/* Glass frame around bottle */}
       <AnimatePresence mode="wait">
-        {/* Entrance & Exit Animation Wrapper */}
         <motion.div
           key={id}
-          initial={{ opacity: 0, y: 300, scale: 0.2, rotateY: 180, rotateZ: 45 }}
-          animate={{ opacity: 1, y: 0, scale: 1, rotateY: 0, rotateZ: 0 }}
-          exit={{ opacity: 0, y: -300, scale: 0.5, rotateY: -180, rotateZ: -45 }}
-          transition={{
-            type: "spring",
-            stiffness: 70,
-            damping: 15,
-            duration: 0.8,
-          }}
-          style={{ transformStyle: "preserve-3d", backfaceVisibility: "hidden" }}
-          className="relative z-10 flex justify-center items-center w-full h-full will-change-transform"
+          initial={{ opacity: 0, y: 40, scale: 0.85, rotate: -6 }}
+          animate={{ opacity: 1, y: 0, scale: 1, rotate: 0 }}
+          exit={{ opacity: 0, y: -30, scale: 0.88, rotate: 6 }}
+          transition={{ type: "spring", stiffness: 120, damping: 16 }}
+          className="relative z-10 flex justify-center items-center"
         >
-          {/* 2. Floating Bottle with GPU Acceleration */}
-          <motion.img
-            // ആദ്യം ബാക്കെൻഡിൽ നോക്കും
-            src={backendImageUrl}
-            // 🟢 ബാക്കെൻഡിൽ ഇമേജ് ഇല്ലെങ്കിൽ (പഴയ ഇമേജ് ആണെങ്കിൽ) ഈ കോഡ് വർക്ക് ആകും
-            onError={(e) => {
-              e.target.onerror = null; // അനന്തമായ ലൂപ്പ് ഒഴിവാക്കാൻ
-              e.target.src = localImageUrl; // ഫ്രണ്ട്‌എൻഡിലെ ഫോൾഡറിലേക്ക് മാറും
-            }}
-            alt={title || "Drink Bottle"}
-            loading="eager"
-            animate={{
-              y: [-15, 15, -15],
-              rotateZ: [-2, 2, -2],
-            }}
-            transition={{
-              duration: 5,
-              repeat: Infinity,
-              ease: "easeInOut",
-            }}
-            style={{ translateZ: 0 }}
-            className="relative z-50 h-[85%] w-auto object-contain drop-shadow-[0_40px_50px_rgba(0,0,0,0.5)] cursor-pointer will-change-transform"
-            whileHover={{ scale: 1.05 }}
-          />
+          <motion.div
+            animate={{ y: [-8, 8, -8], rotate: [-1.5, 1.5, -1.5] }}
+            transition={{ duration: 4.8, repeat: Infinity, ease: "easeInOut" }}
+            className="w-56 h-56 sm:w-72 sm:h-72 lg:w-88 lg:h-88 rounded-[2.5rem] bg-white/[0.06] backdrop-blur-md border border-white/15 p-4 sm:p-5 shadow-[0_30px_80px_rgba(0,0,0,0.65)] flex items-center justify-center overflow-hidden"
+          >
+            <img
+              src={imageSrc}
+              alt={title || "Arctic Sip Beverage"}
+              loading="eager"
+              onError={(e) => {
+                e.currentTarget.onerror = null;
+                e.currentTarget.src = "/drinks/sprite.jpg";
+              }}
+              className="w-full h-full object-cover rounded-[1.8rem] shadow-2xl"
+            />
+          </motion.div>
         </motion.div>
       </AnimatePresence>
 
-      {/* 3. Dynamic Shadow with Optimization */}
+      {/* Dynamic Floor Shadow */}
       <motion.div
-        key={`shadow-${id}`}
-        initial={{ opacity: 0, scale: 0 }}
-        animate={{
-          opacity: [0.2, 0.6, 0.2],
-          scale: [0.8, 1.2, 0.8],
-        }}
-        transition={{
-          duration: 5,
-          repeat: Infinity,
-          ease: "easeInOut",
-        }}
-        style={{ translateZ: 0 }}
-        className="absolute bottom-5 w-52 h-8 bg-black/40 blur-2xl rounded-[100%] z-5 will-change-[opacity,transform]"
+        animate={{ opacity: [0.3, 0.55, 0.3], scale: [0.85, 1.1, 0.85] }}
+        transition={{ duration: 4.8, repeat: Infinity, ease: "easeInOut" }}
+        className="absolute bottom-2 sm:bottom-4 w-44 sm:w-64 h-6 bg-black/70 blur-xl rounded-full z-0"
       />
     </div>
   );

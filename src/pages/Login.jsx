@@ -1,9 +1,11 @@
 import React, { useState } from "react";
 import { useNavigate, Link } from "react-router-dom";
-import { FiMail, FiLock, FiArrowRight, FiZap } from "react-icons/fi";
+import { FiMail, FiLock, FiArrowRight, FiArrowLeft } from "react-icons/fi";
 import { FcGoogle } from "react-icons/fc";
-import { useAuth } from "../context/AuthContext";
 import axios from "axios";
+import { useAuth } from "../context/AuthContext";
+import { API_BASE_URL } from "../config/api";
+import { ArcticLogo } from "../components/layout/Navbar";
 
 const Login = () => {
   const [email, setEmail] = useState("");
@@ -21,143 +23,123 @@ const Login = () => {
 
     try {
       const response = await axios.post(
-        "https://cooldrinkbackend.onrender.com/api/users/login",
+        `${API_BASE_URL}/api/users/login`,
         { email, password },
-        { withCredentials: true },
+        { withCredentials: true }
       );
-
       const data = response.data;
 
       if (data.success) {
-        if (data.token) {
-          localStorage.setItem("token", data.token);
-        }
-        localStorage.setItem("user", JSON.stringify(data.user));
-
         login(data.user, data.token);
-
-        setStatus({ type: "success", message: "Energy Synchronized!" });
-
+        setStatus({ type: "success", message: "Welcome back to Arctic Sip!" });
         setTimeout(() => {
-          const userRole = data.user.role?.toLowerCase() || "user";
-          navigate(userRole === "admin" ? "/admin" : "/");
-        }, 1500);
+          const role = data.user.role?.toLowerCase() || "user";
+          navigate(role === "admin" ? "/admin" : "/");
+        }, 900);
       }
     } catch (err) {
-      const errorMsg = err.response?.data?.message || "Invalid Credentials / Server Error";
-      setStatus({ type: "error", message: errorMsg });
+      setStatus({
+        type: "error",
+        message: err.response?.data?.message || "Invalid credentials or server unreachable.",
+      });
     } finally {
       setLoading(false);
     }
   };
 
-  // Google Login Handle - ഇത് നേരെ Render ബാക്കെൻഡിലേക്ക് പോകും
   const handleGoogleLogin = () => {
-    window.location.href = "https://cooldrinkbackend.onrender.com/api/users/google";
+    window.location.href = `${API_BASE_URL}/api/users/google`;
   };
 
   return (
-    <div className="relative min-h-screen w-full flex items-center justify-center overflow-hidden font-sans bg-black px-4 sm:px-6 py-10">
-      <video
-        autoPlay
-        loop
-        muted
-        playsInline
-        className="absolute inset-0 w-full h-full object-cover z-0 opacity-40 scale-105"
-      >
-        <source src="/videos/energy-bg.mp4" type="video/mp4" />
-      </video>
+    <div className="relative min-h-screen w-full flex items-center justify-center bg-[#05080d] px-4 py-10 overflow-hidden">
+      <div className="absolute top-10 left-1/4 w-96 h-96 bg-cyan-500/15 blur-[130px] rounded-full pointer-events-none" />
+      <div className="absolute bottom-10 right-1/4 w-96 h-96 bg-emerald-500/10 blur-[130px] rounded-full pointer-events-none" />
 
-      <div className="absolute inset-0 bg-black/60 z-10" />
+      <div className="relative z-20 w-full max-w-[430px]">
+        <Link
+          to="/"
+          className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-gray-400 hover:text-cyan-400 mb-6 transition-colors"
+        >
+          <FiArrowLeft /> Back to Store
+        </Link>
 
-      <div className="relative z-30 w-full max-w-[420px] my-auto">
-        <div className="bg-white/5 backdrop-blur-xl border border-white/10 p-6 sm:p-8 rounded-[30px] shadow-2xl">
-          <div className="text-center mb-6 sm:mb-8">
-            <div className="inline-block mb-3 p-3 rounded-2xl bg-cyan-500 shadow-lg shadow-cyan-500/40">
-              <FiZap className="text-2xl text-black" />
-            </div>
-            <h2 className="text-3xl sm:text-4xl font-black text-white tracking-tighter uppercase italic">
-              Arctic <span className="text-cyan-400">Boost</span>
+        <div className="bg-[#0b111b]/90 backdrop-blur-2xl border border-white/10 p-7 sm:p-9 rounded-[2rem] shadow-2xl">
+          <div className="flex flex-col items-center text-center mb-8">
+            <ArcticLogo compact />
+            <h2 className="text-3xl font-black text-white tracking-tight uppercase italic mt-4">
+              Arctic <span className="text-cyan-400">Sip</span>
             </h2>
-            <p className="text-white/40 text-[10px] mt-2 uppercase tracking-[0.3em]">Pure Refreshment</p>
+            <p className="text-gray-400 text-[10px] mt-1.5 uppercase tracking-[0.3em] font-bold">
+              Sub-Zero Refreshment
+            </p>
           </div>
 
-          <form onSubmit={handleLogin} className="space-y-4 sm:space-y-5">
+          <form onSubmit={handleLogin} className="space-y-4">
             {status.message && (
               <div
-                className={`p-3 rounded-xl text-center text-[10px] font-bold uppercase tracking-widest border ${
+                className={`p-3 rounded-xl text-center text-xs font-bold border ${
                   status.type === "success"
-                    ? "bg-cyan-500/20 border-cyan-500/50 text-cyan-400"
-                    : "bg-red-500/20 border-red-500/50 text-red-400"
+                    ? "bg-cyan-500/15 border-cyan-400/40 text-cyan-300"
+                    : "bg-red-500/15 border-red-400/40 text-red-300"
                 }`}
               >
                 {status.message}
               </div>
             )}
 
-            <div className="space-y-4">
-              <div className="relative group">
-                <FiMail className="absolute left-5 top-1/2 -translate-y-1/2 text-cyan-400" />
-                <input
-                  type="email"
-                  required
-                  className="w-full bg-white/5 border border-white/10 p-4 pl-12 rounded-xl focus:border-cyan-400 outline-none transition-all text-white placeholder:text-white/20 text-sm"
-                  placeholder="Email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                />
-              </div>
+            <div className="relative">
+              <FiMail className="absolute left-4 top-1/2 -translate-y-1/2 text-cyan-400" />
+              <input
+                type="email"
+                required
+                className="w-full bg-black/50 border border-white/10 p-4 pl-11 rounded-2xl focus:border-cyan-400 outline-none text-white placeholder:text-gray-500 text-sm"
+                placeholder="Email address"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+              />
+            </div>
 
-              <div className="relative group">
-                <FiLock className="absolute left-5 top-1/2 -translate-y-1/2 text-cyan-400" />
-                <input
-                  type="password"
-                  required
-                  className="w-full bg-white/5 border border-white/10 p-4 pl-12 rounded-xl focus:border-cyan-400 outline-none transition-all text-white placeholder:text-white/20 text-sm"
-                  placeholder="Password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                />
-              </div>
+            <div className="relative">
+              <FiLock className="absolute left-4 top-1/2 -translate-y-1/2 text-cyan-400" />
+              <input
+                type="password"
+                required
+                className="w-full bg-black/50 border border-white/10 p-4 pl-11 rounded-2xl focus:border-cyan-400 outline-none text-white placeholder:text-gray-500 text-sm"
+                placeholder="Password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+              />
             </div>
 
             <button
               disabled={loading}
-              className="w-full py-4 bg-cyan-400 hover:bg-cyan-300 text-black font-black uppercase tracking-widest rounded-xl transition-all flex items-center justify-center gap-2 disabled:opacity-50 active:scale-95 shadow-lg shadow-cyan-900/20 text-sm"
+              className="w-full py-4 bg-gradient-to-r from-cyan-400 to-emerald-400 text-black font-black uppercase tracking-widest rounded-2xl transition-all flex items-center justify-center gap-2 disabled:opacity-50 hover:brightness-110 active:scale-[0.99] text-xs"
             >
-              {loading ? (
-                "Loading..."
-              ) : (
-                <>
-                  Login <FiArrowRight />
-                </>
-              )}
+              {loading ? "Signing In..." : <>Login <FiArrowRight /></>}
             </button>
           </form>
 
-          <div className="my-5 flex items-center justify-center space-x-4">
-            <div className="h-px bg-white/10 w-full"></div>
-            <span className="text-white/30 text-xs uppercase tracking-widest">Or</span>
-            <div className="h-px bg-white/10 w-full"></div>
+          <div className="my-5 flex items-center gap-3">
+            <div className="h-px bg-white/10 flex-1" />
+            <span className="text-gray-500 text-[10px] uppercase tracking-widest font-bold">Or</span>
+            <div className="h-px bg-white/10 flex-1" />
           </div>
 
           <button
             onClick={handleGoogleLogin}
             type="button"
-            className="w-full py-4 bg-white/5 border border-white/10 text-white font-bold rounded-xl hover:bg-white/10 transition-all flex items-center justify-center gap-3 shadow-lg text-sm"
+            className="w-full py-3.5 bg-white/5 border border-white/10 text-white font-bold rounded-2xl hover:bg-white/10 transition-all flex items-center justify-center gap-3 text-sm"
           >
-            <FcGoogle className="text-xl" />
-            Sign in with Google
+            <FcGoogle className="text-xl" /> Continue with Google
           </button>
 
-          <div className="mt-6 sm:mt-8 text-center">
-            <Link
-              to="/register"
-              className="text-white/30 text-[10px] uppercase font-bold hover:text-cyan-400 transition-colors"
-            >
-              New Account? <span className="text-cyan-400 underline">Register</span>
+          <p className="mt-6 text-center text-xs text-gray-400">
+            New to Arctic Sip?{" "}
+            <Link to="/register" className="text-cyan-400 font-bold hover:underline">
+              Create account
             </Link>
-          </div>
+          </p>
         </div>
       </div>
     </div>
