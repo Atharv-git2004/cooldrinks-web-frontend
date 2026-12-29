@@ -93,7 +93,7 @@ const Register = () => {
             </h2>
           </div>
 
-          <form onSubmit={handleRegister} className="space-y-4">
+          <form onSubmit={handleRegister} autoComplete="off" className="space-y-4">
             {status.message && (
               <div
                 className={`p-3.5 rounded-xl text-center text-xs font-bold flex items-center justify-center gap-2 border ${
@@ -114,6 +114,7 @@ const Register = () => {
                 name="username"
                 value={formData.username}
                 required
+                autoComplete="off"
                 placeholder="Full Name"
                 onChange={handleChange}
                 className="w-full bg-black/50 border border-white/10 p-4 pl-11 rounded-2xl focus:border-cyan-400 outline-none text-sm"
@@ -127,6 +128,9 @@ const Register = () => {
                 name="email"
                 value={formData.email}
                 required
+                readOnly
+                onFocus={(e) => e.target.removeAttribute("readonly")}
+                autoComplete="off"
                 placeholder="Email Address"
                 onChange={handleChange}
                 className="w-full bg-black/50 border border-white/10 p-4 pl-11 rounded-2xl focus:border-cyan-400 outline-none text-sm"
@@ -140,6 +144,9 @@ const Register = () => {
                 name="password"
                 value={formData.password}
                 required
+                readOnly
+                onFocus={(e) => e.target.removeAttribute("readonly")}
+                autoComplete="new-password"
                 placeholder="Create Password"
                 onChange={handleChange}
                 className="w-full bg-black/50 border border-white/10 p-4 pl-11 rounded-2xl focus:border-cyan-400 outline-none text-sm"
@@ -153,6 +160,9 @@ const Register = () => {
                 name="confirmPassword"
                 value={formData.confirmPassword}
                 required
+                readOnly
+                onFocus={(e) => e.target.removeAttribute("readonly")}
+                autoComplete="new-password"
                 placeholder="Confirm Password"
                 onChange={handleChange}
                 className="w-full bg-black/50 border border-white/10 p-4 pl-11 rounded-2xl focus:border-cyan-400 outline-none text-sm"

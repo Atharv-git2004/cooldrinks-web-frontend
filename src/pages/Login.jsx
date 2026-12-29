@@ -75,7 +75,7 @@ const Login = () => {
             </p>
           </div>
 
-          <form onSubmit={handleLogin} className="space-y-4">
+          <form onSubmit={handleLogin} autoComplete="off" className="space-y-4">
             {status.message && (
               <div
                 className={`p-3 rounded-xl text-center text-xs font-bold border ${
@@ -92,7 +92,11 @@ const Login = () => {
               <FiMail className="absolute left-4 top-1/2 -translate-y-1/2 text-cyan-400" />
               <input
                 type="email"
+                name="login_email_field"
                 required
+                readOnly
+                onFocus={(e) => e.target.removeAttribute("readonly")}
+                autoComplete="off"
                 className="w-full bg-black/50 border border-white/10 p-4 pl-11 rounded-2xl focus:border-cyan-400 outline-none text-white placeholder:text-gray-500 text-sm"
                 placeholder="Email address"
                 value={email}
@@ -104,7 +108,11 @@ const Login = () => {
               <FiLock className="absolute left-4 top-1/2 -translate-y-1/2 text-cyan-400" />
               <input
                 type="password"
+                name="login_password_field"
                 required
+                readOnly
+                onFocus={(e) => e.target.removeAttribute("readonly")}
+                autoComplete="new-password"
                 className="w-full bg-black/50 border border-white/10 p-4 pl-11 rounded-2xl focus:border-cyan-400 outline-none text-white placeholder:text-gray-500 text-sm"
                 placeholder="Password"
                 value={password}

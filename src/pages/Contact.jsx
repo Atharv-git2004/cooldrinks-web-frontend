@@ -66,12 +66,14 @@ const Contact = () => {
           initial={{ opacity: 0, y: 14 }}
           animate={{ opacity: 1, y: 0 }}
           onSubmit={handleSubmit}
+          autoComplete="off"
           className="lg:col-span-3 bg-[#0b111b] border border-white/10 rounded-3xl p-6 sm:p-8 space-y-4"
         >
           <div className="grid sm:grid-cols-2 gap-4">
             <input
               required
               type="text"
+              autoComplete="off"
               value={form.name}
               onChange={(e) => setForm({ ...form, name: e.target.value })}
               placeholder="Your Name"
@@ -80,6 +82,9 @@ const Contact = () => {
             <input
               required
               type="email"
+              autoComplete="off"
+              readOnly
+              onFocus={(e) => e.target.removeAttribute("readonly")}
               value={form.email}
               onChange={(e) => setForm({ ...form, email: e.target.value })}
               placeholder="Your Email"

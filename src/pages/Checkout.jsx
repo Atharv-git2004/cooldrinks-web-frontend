@@ -19,8 +19,8 @@ const Checkout = () => {
   const [submitting, setSubmitting] = useState(false);
   const [items, setItems] = useState([]);
 
-  const [name, setName] = useState(user?.username || user?.name || "");
-  const [email, setEmail] = useState(user?.email || "");
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
   const [address, setAddress] = useState("");
   const [phone, setPhone] = useState("");
   const [paymentMethod, setPaymentMethod] = useState("Cash on Delivery");
@@ -143,16 +143,17 @@ const Checkout = () => {
             Shipping <span className="text-cyan-400">Details</span>
           </h1>
 
-          <form onSubmit={handleOrder} className="space-y-5 bg-[#0b111b] border border-white/10 rounded-3xl p-5 sm:p-8">
+          <form onSubmit={handleOrder} autoComplete="off" className="space-y-5 bg-[#0b111b] border border-white/10 rounded-3xl p-5 sm:p-8">
             <div className="grid sm:grid-cols-2 gap-4">
               <div className="flex flex-col gap-1.5">
                 <label className="text-[10px] uppercase font-black tracking-widest text-gray-400">Full Name</label>
                 <input
                   required
                   type="text"
+                  autoComplete="off"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  placeholder="Atharv P"
+                  placeholder="Enter your full name"
                   className="bg-black/50 border border-white/10 p-3.5 rounded-2xl focus:border-cyan-400 outline-none text-sm"
                 />
               </div>
@@ -161,9 +162,12 @@ const Checkout = () => {
                 <input
                   required
                   type="email"
+                  autoComplete="off"
+                  readOnly
+                  onFocus={(e) => e.target.removeAttribute("readonly")}
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="you@arcticsip.in"
+                  placeholder="Enter your email"
                   className="bg-black/50 border border-white/10 p-3.5 rounded-2xl focus:border-cyan-400 outline-none text-sm"
                 />
               </div>
